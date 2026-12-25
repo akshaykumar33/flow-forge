@@ -7,6 +7,7 @@ export default defineConfig({
   webServer: {
     command: 'node e2e/serve.mjs',
     url: 'http://localhost:4173',
-    reuseExistingServer: true,
+    // Never test whatever happens to be on the port; a stale build would pass or fail wrongly.
+    reuseExistingServer: false,
   },
 });

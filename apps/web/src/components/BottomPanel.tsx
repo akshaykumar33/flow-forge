@@ -1,6 +1,7 @@
 'use client';
 
 import { useEditor, type BottomTab } from '../store';
+import { NamingPanel } from './NamingPanel';
 import { GOTO_LINE_EVENT, SourceEditor } from './SourceEditor';
 
 const SEVERITY_CLASS = { error: 'text-error', warning: 'text-warn', info: 'text-muted' } as const;
@@ -10,12 +11,13 @@ export function BottomPanel() {
   const problems = diagnostics.filter((d) => d.severity !== 'info');
   const tabs: [BottomTab, string][] = [
     ['source', 'Source'],
+    ['naming', 'Naming'],
     ['problems', `Problems (${problems.length})`],
   ];
 
   return (
     <section
-      aria-label="Source and problems"
+      aria-label="Source, naming and problems"
       className="flex h-56 shrink-0 flex-col border-t border-line bg-panel"
     >
       <div
@@ -30,6 +32,15 @@ export function BottomPanel() {
             id={`tab-${id}`}
             aria-selected={bottomTab === id}
             aria-controls={`panel-${id}`}
+            tabIndex={bottomTab === id ? 0 : -1}
+            onKeyDown={(e) => {
+              const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+              if (!step) return;
+              const at = tabs.findIndex(([tab]) => tab === id);
+              const next = tabs[(at + step + tabs.length) % tabs.length]![0];
+              setBottomTab(next);
+              document.getElementById(`tab-${next}`)?.focus();
+            }}
             onClick={() => setBottomTab(id)}
             className={`h-9 border-b-2 px-2.5 text-sm ${
               bottomTab === id ? 'border-accent font-semibold' : 'border-transparent text-muted'
@@ -49,6 +60,16 @@ export function BottomPanel() {
         className="min-h-0 flex-1"
       >
         <SourceEditor />
+      </div>
+
+      <div
+        id="panel-naming"
+        role="tabpanel"
+        aria-labelledby="tab-naming"
+        hidden={bottomTab !== 'naming'}
+        className="min-h-0 flex-1"
+      >
+        <NamingPanel />
       </div>
 
       <div

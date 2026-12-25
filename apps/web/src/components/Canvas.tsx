@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { sanitizeSvg } from '../sanitize';
 import { useEditor } from '../store';
+import { Minimap } from './Minimap';
 
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 4;
@@ -22,30 +23,68 @@ const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
  * by construction and sanitised again before insertion; interaction is added around it.
  */
 export function Canvas() {
-  const { svg, size, selectedId, select } = useEditor();
+  const { svg, layout, selectedId, select, reveal } = useEditor();
   const safeSvg = useMemo(() => (svg ? sanitizeSvg(svg) : ''), [svg]);
   const viewport = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
+  const [box, setBox] = useState({ width: 0, height: 0 });
   // The node under the pointer is read at press time: pointer capture retargets later events.
   const drag = useRef<{ x: number; y: number; moved: boolean; nodeId?: string } | undefined>(
     undefined,
   );
 
+  const width = layout?.width;
+  const height = layout?.height;
   const fit = useCallback(() => {
     const box = viewport.current?.getBoundingClientRect();
-    if (!box || !size || size.width === 0) return;
-    const zoom = clampZoom(
-      Math.min((box.width - 48) / size.width, (box.height - 48) / size.height, 1.5),
-    );
+    if (!box || !width || !height) return;
+    const zoom = clampZoom(Math.min((box.width - 48) / width, (box.height - 48) / height, 1.5));
     setView({
       zoom,
-      x: (box.width - size.width * zoom) / 2,
-      y: (box.height - size.height * zoom) / 2,
+      x: (box.width - width * zoom) / 2,
+      y: (box.height - height * zoom) / 2,
     });
-  }, [size]);
+  }, [width, height]);
 
   // Re-fit when the diagram's size changes, not on every edit that keeps the same layout size.
-  useEffect(fit, [size?.width, size?.height, fit]);
+  useEffect(fit, [fit]);
+
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setBox({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(viewport.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  const centreOn = useCallback((x: number, y: number) => {
+    const box = viewport.current?.getBoundingClientRect();
+    if (!box) return;
+    setView((v) => ({ ...v, x: box.width / 2 - x * v.zoom, y: box.height / 2 - y * v.zoom }));
+  }, []);
+
+  // Bring a node chosen in the outline into view, but leave the canvas still if it already is.
+  useEffect(() => {
+    const { layout } = useEditor.getState();
+    const node = reveal && layout?.nodes[reveal.id];
+    const box = viewport.current?.getBoundingClientRect();
+    if (!node || !box) return;
+    setView((v) => {
+      const left = v.x + node.x * v.zoom;
+      const top = v.y + node.y * v.zoom;
+      const visible =
+        left >= 0 &&
+        top >= 0 &&
+        left + node.width * v.zoom <= box.width &&
+        top + node.height * v.zoom <= box.height;
+      if (visible) return v;
+      return {
+        ...v,
+        x: box.width / 2 - (node.x + node.width / 2) * v.zoom,
+        y: box.height / 2 - (node.y + node.height / 2) * v.zoom,
+      };
+    });
+  }, [reveal]);
 
   const zoomBy = (factor: number, cx?: number, cy?: number) => {
     const box = viewport.current?.getBoundingClientRect();
@@ -117,6 +156,8 @@ export function Canvas() {
           </p>
         )}
       </div>
+
+      {layout && <Minimap layout={layout} view={view} viewport={box} onCentre={centreOn} />}
 
       <div className="absolute bottom-3 right-3 flex items-center rounded-md border border-line bg-panel">
         <button

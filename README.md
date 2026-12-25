@@ -157,8 +157,8 @@ pnpm --filter @flowforge/web dev        # http://localhost:3000
 pnpm --filter @flowforge/web e2e        # Playwright tests against the static build
 ```
 
-Works today: live preview while typing, problems with line numbers (click to jump), outline and
-canvas selection, an inspector showing recognised services, pan and zoom, six themes, and export
-to SVG, Mermaid and JSON, accepting or ignoring suggested services, and undo/redo of those
-decisions. Not yet: icon packs, saved
-projects, PNG export and animation.
+Works today: live preview while typing, problems with line numbers (click to jump), opening
+Mermaid, Markdown and JSON files, naming rules with a preview of every rename, accepting or
+ignoring suggested services, undo and redo, node search (press `/`), a minimap, six themes, and
+export to SVG, PNG, Mermaid and JSON. Your work is saved in this browser only. Not yet: icon
+packs, several saved projects, resizable panels and animation.
