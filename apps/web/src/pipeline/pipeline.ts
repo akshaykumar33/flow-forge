@@ -51,6 +51,7 @@ export class Pipeline {
     source: string,
     theme: ThemeId,
     decisions: Decisions = EMPTY_DECISIONS,
+    title = 'Diagram',
   ): Promise<PipelineResult | undefined> {
     const seq = ++this.seq;
     try {
@@ -79,7 +80,7 @@ export class Pipeline {
         // A rule that no longer fits leaves the labels alone and says why.
         if (named.ok) model = named.model;
       }
-      const result = await this.layout(seq, model, theme, diagnostics);
+      const result = await this.layout(seq, model, theme, title, diagnostics);
       return result && { ...result, baseModel, suggestions };
     } catch (error) {
       if (seq !== this.seq) return undefined;
@@ -91,6 +92,7 @@ export class Pipeline {
     seq: number,
     model: GraphModel,
     theme: ThemeId,
+    title: string,
     earlier: Diagnostic[],
   ): Promise<PipelineResult | undefined> {
     try {
@@ -98,7 +100,7 @@ export class Pipeline {
       if (seq !== this.seq) return undefined;
       return {
         model,
-        svg: renderSvg(model, layout, { theme, title: 'Diagram preview' }),
+        svg: renderSvg(model, layout, { theme, title }),
         layout,
         diagnostics: [...earlier, ...diagnostics, ...checkReadability(model, layout)],
       };

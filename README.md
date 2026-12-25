@@ -110,7 +110,7 @@ if (result.ok) {
 | `@flowforge/transforms` | Guarded transforms, naming profiles, model diff, undo/redo history                             |
 | `@flowforge/providers`  | Azure, AWS and Google Cloud service registry and cautious recognition (no icons, ADR-0007)     |
 | `@flowforge/layout`     | ELK layout and readability checks                                                              |
-| `@flowforge/renderer`   | Themed, sanitised SVG output (6 themes)                                                        |
+| `@flowforge/renderer`   | Themed, sanitised SVG output (8 themes)                                                        |
 | `@flowforge/simulator`  | Flow order and playback state; visual playback only, no timing model yet (ADR-0009)            |
 | `@flowforge/cli`        | The `flowforge` command                                                                        |
 
@@ -148,9 +148,9 @@ above their label. Icons are embedded as images, so scripts inside an icon file 
 
 ## Web editor
 
-A browser editor lives in `apps/web`: Mermaid source on the bottom, the live diagram in the
-middle, an outline on the left and an inspector on the right. It is a static site with no server,
-so diagrams never leave your browser.
+A browser editor lives in `apps/web`. The diagram fills the page; a sidebar holds the Mermaid
+source, an outline and naming rules, and details appear when you select a node. It is a static
+site with no server, so diagrams never leave your browser.
 
 ```sh
 pnpm build                              # builds the packages the editor uses
@@ -160,9 +160,9 @@ pnpm --filter @flowforge/web e2e        # Playwright tests against the static bu
 
 Works today: live preview while typing, problems with line numbers (click to jump), opening
 Mermaid, Markdown and JSON files, naming rules with a preview of every rename, accepting or
-ignoring suggested services, undo and redo, node search (press `/`), a minimap, six themes, and
+ignoring suggested services, undo and redo, a command menu (Ctrl/Cmd+K or `/`), a minimap, eight themes, and
 export to SVG, PNG, Mermaid and JSON. Your work is saved in this browser only. Not yet: icon
-packs, several saved projects, resizable panels and animated export.
+packs, several saved projects and animated export.
 
 Press play on the canvas to watch the flow: packets travel along the connections in the order the
 arrows give, from the start or from the selected node. This shows the order of connections, not

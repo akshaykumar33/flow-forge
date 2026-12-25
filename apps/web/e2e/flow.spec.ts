@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { canvas, chooseTheme, command, exportAs, inspector } from './helpers';
 
-const canvas = (page: Page) => page.getByRole('img', { name: /Diagram canvas/ });
 const bar = (page: Page) => page.getByRole('group', { name: 'Flow playback' });
 const button = (page: Page, name: string) => bar(page).getByRole('button', { name });
 const packets = (page: Page) => canvas(page).locator('[data-flow-packet]');
@@ -12,21 +12,22 @@ const reached = (page: Page) =>
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await expect(bar(page)).toContainText('4 stages');
+  await expect(bar(page)).toContainText('0 / 4');
 });
 
 test('plays along the connections and stops at the end', async ({ page }) => {
-  await bar(page).getByLabel('Playback speed').selectOption('2');
+  await button(page, 'Playback speed 1×').click();
   await button(page, 'Play flow').click();
   await expect(packets(page).first()).toBeAttached();
-  await expect(bar(page)).toContainText('Stage 4 of 4');
+  await expect(bar(page)).toContainText('4 / 4');
   await expect(button(page, 'Play flow')).toBeVisible();
   expect(await reached(page)).toEqual(['app', 'fd', 'fn', 'kv', 'sb', 'sql', 'user']);
   await expect(packets(page)).toHaveCount(0);
 });
 
 test('pause holds the packet still and play resumes it', async ({ page }) => {
-  await bar(page).getByLabel('Playback speed').selectOption('0.5');
+  await button(page, 'Playback speed 1×').click();
+  await button(page, 'Playback speed 2×').click();
   await button(page, 'Play flow').click();
   await expect(packets(page)).toHaveCount(1);
   await button(page, 'Pause flow').click();
@@ -34,13 +35,13 @@ test('pause holds the packet still and play resumes it', async ({ page }) => {
   await page.waitForTimeout(300);
   expect(await packets(page).getAttribute('transform')).toBe(where);
   await button(page, 'Play flow').click();
-  await expect(bar(page)).toContainText('Stage 2 of 4');
+  await expect(bar(page)).toContainText('2 / 4');
 });
 
 test('steps forward and back, then resets, from the keyboard', async ({ page }) => {
   await button(page, 'Next stage').focus();
   await page.keyboard.press('Enter');
-  await expect(bar(page)).toContainText('Stage 1 of 4');
+  await expect(bar(page)).toContainText('1 / 4');
   await expect(bar(page)).toContainText('User → Azure Front Door');
   await expect.poll(() => reached(page)).toEqual(['fd', 'user']);
   await page.keyboard.press('Enter');
@@ -54,32 +55,30 @@ test('steps forward and back, then resets, from the keyboard', async ({ page }) 
 
 test('can follow only what is downstream of the selected node', async ({ page }) => {
   await canvas(page).locator('[data-node-id="fn"]').click();
-  await button(page, 'From Function App').click();
-  await expect(bar(page)).toContainText('1 stage');
-  await button(page, 'Next stage').click();
+  await inspector(page).getByRole('button', { name: 'Play from here' }).click();
+  await expect(bar(page)).toContainText('1 / 1');
   await expect.poll(() => reached(page)).toEqual(['fn', 'sb']);
+  await button(page, 'Playing from Function App').click();
+  await expect(bar(page)).toContainText('0 / 4');
 });
 
 test('keeps its place on a theme change and restarts when the flow changes', async ({ page }) => {
   await button(page, 'Next stage').click();
   await expect.poll(() => reached(page)).toEqual(['fd', 'user']);
-  await page.getByLabel('Theme').selectOption('blueprint');
+  await chooseTheme(page, 'Blueprint');
   await expect(canvas(page).locator('svg > rect').first()).toHaveAttribute('fill', '#123a6b');
   await expect.poll(() => reached(page)).toEqual(['fd', 'user']);
 
-  await page.getByLabel('Example').selectOption('ci-cd');
+  await command(page, 'CI/CD pipeline');
   await expect(canvas(page).locator('[data-node-id="prod"]')).toBeVisible();
   await expect.poll(() => reached(page)).toEqual([]);
-  await expect(bar(page)).not.toContainText('Stage');
+  await expect(bar(page)).toContainText('0 /');
 });
 
 test('playback never leaks into the exported SVG', async ({ page }) => {
   await button(page, 'Next stage').click();
   await expect.poll(() => reached(page)).toEqual(['fd', 'user']);
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('group', { name: 'Export' }).getByRole('button', { name: 'SVG' }).click(),
-  ]);
+  const download = await exportAs(page, /SVG/);
   expect(await readFile(await download.path(), 'utf8')).not.toContain('flow-');
 });
 
@@ -88,9 +87,20 @@ test.describe('with reduced motion', () => {
 
   test('stages light up without anything moving', async ({ page }) => {
     await button(page, 'Play flow').click();
-    await expect(bar(page)).toContainText('Stage 1 of 4');
+    await expect(bar(page)).toContainText('1 / 4');
     expect(await reached(page)).toEqual(['fd', 'user']);
     await expect(packets(page)).toHaveCount(0);
-    await expect(bar(page)).toContainText('Stage 4 of 4', { timeout: 10_000 });
+    await expect(bar(page)).toContainText('4 / 4', { timeout: 10_000 });
   });
+});
+
+test('the scrubber jumps between stages from the keyboard', async ({ page }) => {
+  const slider = bar(page).getByRole('slider', { name: 'Stage' });
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuetext', 'Stage 2 of 4');
+  expect(await reached(page)).toEqual(['app', 'fd', 'user']);
+  await page.keyboard.press('Home');
+  expect(await reached(page)).toEqual([]);
 });

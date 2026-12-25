@@ -5,6 +5,7 @@ import {
   IDLE,
   pause,
   play,
+  seek,
   stepBack,
   stepForward,
   type PlaybackState,
@@ -23,6 +24,8 @@ export interface Playback {
   forward(): void;
   back(): void;
   reset(): void;
+  restart(): void;
+  seekTo(stage: number): void;
 }
 
 /**
@@ -66,6 +69,8 @@ export function usePlayback(stages: number, onFrame: (state: PlaybackState) => v
     forward: () => update(stepForward(live.current, stages)),
     back: () => update(stepBack(live.current)),
     reset: useCallback(() => update(IDLE), [update]),
+    restart: () => update(play(IDLE, stages)),
+    seekTo: (stage) => update(seek(stage, stages)),
   };
 }
 

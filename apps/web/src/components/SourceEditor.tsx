@@ -1,26 +1,35 @@
 'use client';
 
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { setDiagnostics } from '@codemirror/lint';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { useEffect, useRef } from 'react';
+import { mermaidLanguage } from '../mermaidLanguage';
 import { useEditor } from '../store';
 
 /** Fired by the problems list; the editor moves its cursor to the line and takes focus. */
 export const GOTO_LINE_EVENT = 'flowforge:goto-line';
 
 const theme = EditorView.theme({
-  '&': { height: '100%', fontSize: '12.5px', backgroundColor: 'transparent', color: 'var(--text)' },
+  '&': { height: '100%', fontSize: '12.5px', backgroundColor: 'transparent', color: 'var(--ink)' },
   // Ligatures would turn --> into an arrow glyph and hide the real Mermaid syntax.
   '.cm-content': {
     fontFamily: 'var(--font-mono)',
     fontVariantLigatures: 'none',
+    padding: '4px 0 24px',
     caretColor: 'var(--accent)',
   },
-  '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--muted)', border: 'none' },
-  '.cm-activeLine, .cm-activeLineGutter': {
-    backgroundColor: 'color-mix(in srgb, var(--accent) 8%, transparent)',
+  '.cm-gutters': {
+    backgroundColor: 'transparent',
+    color: 'color-mix(in srgb, var(--muted) 75%, transparent)',
+    border: 'none',
+    paddingRight: '4px',
   },
+  '.cm-activeLine, .cm-activeLineGutter': {
+    backgroundColor: 'transparent',
+  },
+  '.cm-scroller': { lineHeight: '1.75' },
   '&.cm-focused': { outline: 'none' },
 });
 
@@ -37,6 +46,7 @@ export function SourceEditor() {
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap]),
       theme,
+      mermaidLanguage,
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': 'Mermaid source' }),
       EditorView.updateListener.of((update) => {
@@ -75,6 +85,20 @@ export function SourceEditor() {
       editor.setState(EditorState.create({ doc: source, extensions: extensions.current }));
     }
   }, [source]);
+
+  // Mark the lines the parser complained about, in the text itself.
+  const problems = useEditor((s) => s.diagnostics);
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor) return;
+    const { doc } = editor.state;
+    const marks = problems.flatMap((d) => {
+      if (!d.range || d.severity === 'info' || d.range.startLine > doc.lines) return [];
+      const line = doc.line(d.range.startLine);
+      return [{ from: line.from, to: line.to, severity: d.severity, message: d.message }];
+    });
+    editor.dispatch(setDiagnostics(editor.state, marks));
+  }, [problems]);
 
   return <div ref={host} className="h-full overflow-auto" />;
 }

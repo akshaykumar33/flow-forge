@@ -4,11 +4,16 @@ import { themes, type ThemeId } from '@flowforge/renderer';
 import type { LabelCase, NamingProfile } from '@flowforge/transforms';
 import { EMPTY_DECISIONS, type Decisions } from './decisions';
 
-const KEY = 'flowforge:workspace:v1';
+const KEY = 'flowforge:workspace:v2';
+/** Before the redesign: no title, and a theme chosen for the old look, so the theme is not kept. */
+const OLD_KEY = 'flowforge:workspace:v1';
+const MAX_TITLE = 200;
 
 export interface Workspace {
+  title: string;
   source: string;
-  theme: ThemeId;
+  /** Absent when nothing usable was stored; the editor then follows the system's appearance. */
+  theme?: ThemeId;
   decisions: Decisions;
 }
 
@@ -30,19 +35,23 @@ export function saveWorkspace(store: Store, workspace: Workspace): boolean {
  */
 export function loadWorkspace(store: Store): Workspace | undefined {
   let raw: unknown;
+  let current = true;
   try {
     raw = JSON.parse(store.getItem(KEY) ?? 'null');
+    if (raw === null) {
+      raw = JSON.parse(store.getItem(OLD_KEY) ?? 'null');
+      current = false;
+    }
   } catch {
     return undefined;
   }
   if (!isRecord(raw) || typeof raw.source !== 'string') return undefined;
   if (raw.source.length > DEFAULT_MAX_SOURCE_LENGTH) return undefined;
+  const theme = current && typeof raw.theme === 'string' ? raw.theme : '';
   return {
+    title: typeof raw.title === 'string' ? raw.title.slice(0, MAX_TITLE) : 'Untitled',
     source: raw.source,
-    theme:
-      typeof raw.theme === 'string' && Object.hasOwn(themes, raw.theme)
-        ? (raw.theme as ThemeId)
-        : 'enterprise-dark',
+    ...(Object.hasOwn(themes, theme) && { theme: theme as ThemeId }),
     decisions: readDecisions(raw.decisions),
   };
 }

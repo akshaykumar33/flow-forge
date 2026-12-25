@@ -10,15 +10,17 @@ describe('editor history', () => {
   it('undoes opening a document without losing anything typed before or after', () => {
     state().setSource('typed before');
     state().setNaming(RULE);
-    state().openSource('opened');
+    state().openSource('Opened', 'opened');
     expect(state().decisions.naming).toBeUndefined();
     state().setSource('opened and edited');
 
     state().undo();
     expect(state().source).toBe('typed before');
+    expect(state().title).toBe('Azure web application');
     expect(state().decisions.naming).toEqual(RULE);
 
     state().redo();
+    expect(state().title).toBe('Opened');
     expect(state().source).toBe('opened and edited');
     expect(state().decisions.naming).toBeUndefined();
   });

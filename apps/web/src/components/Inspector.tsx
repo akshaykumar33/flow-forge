@@ -1,108 +1,132 @@
 'use client';
 
+import type { Inference } from '@flowforge/core';
 import { serviceById } from '@flowforge/providers';
+import { Play, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useEditor } from '../store';
+import { IconButton } from '../ui/IconButton';
 
-const heading = 'text-[11px] font-semibold uppercase tracking-wider text-muted';
+const KEY_NAMES: Record<string, string> = {
+  service: 'Service',
+  provider: 'Provider',
+  category: 'Category',
+  'original-label': 'Original name',
+};
+const PROVIDERS: Record<string, string> = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud' };
 
+const readable = (i: Inference) =>
+  serviceById(i.value)?.name ?? (i.key === 'provider' ? PROVIDERS[i.value] : undefined) ?? i.value;
+
+/** How sure FlowForge is, in words. A guess is never shown as a fact. */
+function basis(i: Inference): string {
+  if (i.provenance === 'user') return 'Your choice';
+  if (i.provenance === 'source') return 'From your source';
+  if (i.provenance === 'deterministic') return 'Exact match';
+  return `${Math.round(i.confidence * 100)}% sure`;
+}
+
+function Row({ name, note, children }: { name: string; note?: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-4 border-t border-line py-2.5">
+      <dt className="w-20 shrink-0 text-muted">{name}</dt>
+      <dd className="min-w-0 flex-1 break-words">
+        {children}
+        {note && <span className="block text-xs text-muted">{note}</span>}
+      </dd>
+    </div>
+  );
+}
+
+/** Appears only while a node is selected, so the diagram has the space the rest of the time. */
 export function Inspector() {
-  const { model, selectedId, suggestions, accept, ignore } = useEditor();
-  const nodeSuggestions = suggestions.filter((s) => s.elementId === selectedId);
+  const { model, selectedId, select, suggestions, accept, ignore, playFlow } = useEditor();
   const node = model?.nodes.find((n) => n.id === selectedId);
-  const group = node?.groupId ? model?.groups.find((g) => g.id === node.groupId) : undefined;
-  const incoming = model?.edges.filter((e) => e.target === selectedId).length ?? 0;
-  const outgoing = model?.edges.filter((e) => e.source === selectedId).length ?? 0;
+  if (!model || !node) return null;
+
+  const open = suggestions.filter((s) => s.elementId === node.id);
+  const group = model.groups.find((g) => g.id === node.groupId);
+  const incoming = model.edges.filter((e) => e.target === node.id).length;
+  const outgoing = model.edges.filter((e) => e.source === node.id).length;
 
   return (
     <aside
       aria-label="Inspector"
-      className="w-72 shrink-0 overflow-auto border-l border-line bg-panel p-4"
+      className="floating card-in absolute inset-x-3 bottom-20 z-10 max-h-[45%] overflow-auto rounded-2xl p-5 md:inset-x-auto md:bottom-auto md:right-4 md:top-1 md:max-h-[calc(100%-7rem)] md:w-[300px]"
     >
-      <h2 className={heading}>Node</h2>
-      {node ? (
-        <div className="mt-2 flex flex-col gap-4">
-          <p className="font-mono text-[15px]">{node.id}</p>
-          <dl className="grid grid-cols-[72px_1fr] gap-x-2.5 gap-y-2 text-sm">
-            <dt className="text-muted">Label</dt>
-            <dd className="break-words">{node.label}</dd>
-            <dt className="text-muted">Shape</dt>
-            <dd>{node.shape}</dd>
-            <dt className="text-muted">Group</dt>
-            <dd>{group?.label ?? '—'}</dd>
-            <dt className="text-muted">Edges</dt>
-            <dd>
-              {incoming} in · {outgoing} out
-            </dd>
-          </dl>
-          {nodeSuggestions.length > 0 && (
-            <section aria-label="Suggestions">
-              <h3 className={heading}>Suggestions</h3>
-              <ul className="mt-2 flex flex-col gap-2">
-                {nodeSuggestions.map((s) => {
-                  const name = serviceById(s.inference.value)?.name ?? s.inference.value;
-                  return (
-                    <li
-                      key={s.inference.value}
-                      className="flex flex-col gap-2 rounded-md border border-line p-3 text-sm"
-                    >
-                      <div className="flex justify-between gap-2">
-                        <span className="font-semibold">{name}</span>
-                        <span className="font-mono text-xs text-ok">
-                          {Math.round(s.inference.confidence * 100)}%
-                        </span>
-                      </div>
-                      <p className="text-xs leading-relaxed text-muted">{s.inference.reason}</p>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => accept(s)}
-                          aria-label={`Apply ${name}`}
-                          className="h-8 flex-1 rounded-md bg-accent font-semibold text-accent-ink"
-                        >
-                          Apply
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => ignore(s)}
-                          aria-label={`Ignore ${name}`}
-                          className="h-8 flex-1 rounded-md border border-line hover:border-muted"
-                        >
-                          Ignore
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          )}
-          <section>
-            <h3 className={heading}>What FlowForge knows</h3>
-            {node.inferences.length === 0 ? (
-              <p className="mt-2 text-sm text-muted">No inferred metadata.</p>
-            ) : (
-              <ul className="mt-2 flex flex-col gap-2">
-                {node.inferences.map((i) => (
-                  <li key={i.key} className="rounded-md border border-line p-2.5 text-sm">
-                    <div className="flex justify-between gap-2">
-                      <span className="font-medium">{i.key}</span>
-                      <span className="font-mono text-xs text-ok">
-                        {Math.round(i.confidence * 100)}%
-                      </span>
-                    </div>
-                    <div className="font-mono text-xs">{i.value}</div>
-                    <div className="mt-1 text-xs text-muted">
-                      {i.provenance === 'user' ? 'your choice' : i.provenance} · {i.reason}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-xs text-muted">{group?.label ?? 'Node'}</p>
+          <h2 className="text-balance break-words font-serif text-2xl font-medium leading-tight tracking-[-0.015em]">
+            {node.label || node.id}
+          </h2>
         </div>
-      ) : (
-        <p className="mt-2 text-sm text-muted">Select a node on the canvas or in the outline.</p>
+        <IconButton label="Close" className="-mr-2 -mt-2" onClick={() => select(undefined)}>
+          <X aria-hidden />
+        </IconButton>
+      </div>
+
+      <button type="button" className="button mt-4 w-full" onClick={() => playFlow(node.id)}>
+        <Play aria-hidden className="size-3 fill-current" /> Play from here
+      </button>
+
+      {open.length > 0 && (
+        <section aria-label="Suggestions" className="mt-5 flex flex-col gap-4">
+          {open.map((s) => {
+            const name = serviceById(s.inference.value)?.name ?? s.inference.value;
+            return (
+              <div key={s.inference.value} className="rounded-xl bg-accent-soft p-4">
+                <p className="text-[15px] font-medium">Is this {name}?</p>
+                <p className="mt-1 text-xs text-muted">
+                  {basis(s.inference)}. {s.inference.reason}
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => accept(s)}
+                    aria-label={`Apply ${name}`}
+                    className="button button-primary flex-1"
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => ignore(s)}
+                    aria-label={`Ignore ${name}`}
+                    className="button flex-1"
+                  >
+                    No
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </section>
       )}
+
+      <dl className="mt-5">
+        {node.inferences.map((i) => (
+          <Row
+            key={i.key}
+            name={KEY_NAMES[i.key] ?? i.key}
+            // Provider and category follow from the service, so saying it once is enough.
+            note={i.key === 'service' || node.inferences.length === 1 ? basis(i) : undefined}
+          >
+            <span className="inline-block first-letter:uppercase">{readable(i)}</span>
+          </Row>
+        ))}
+        <Row name="Shape">
+          <span className="inline-block first-letter:uppercase">
+            {node.shape.replaceAll('-', ' ')}
+          </span>
+        </Row>
+        <Row name="Links">
+          {incoming} in, {outgoing} out
+        </Row>
+        <Row name="ID">
+          <span className="font-mono text-xs">{node.id}</span>
+        </Row>
+      </dl>
     </aside>
   );
 }

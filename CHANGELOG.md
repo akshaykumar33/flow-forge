@@ -8,6 +8,10 @@ All notable changes to FlowForge are recorded here. The format follows
 
 ### Added
 
+- Two diagram themes, `paper` and `ink`, now the web editor's light and dark defaults.
+- Command menu in the web editor (Ctrl/Cmd+K or `/`): find a node, open, export, switch theme.
+- Diagram titles, used to name exported files; Mermaid syntax colours; errors underlined in the
+  source; a scrubber for flow playback; layouts for small screens.
 - Flow playback in the web editor: glowing connections and moving packets follow the arrows stage
   by stage, with play, pause, step, reset, speed and "from this node". It respects reduced motion
   and never affects exports.
@@ -23,6 +27,8 @@ All notable changes to FlowForge are recorded here. The format follows
 
 ### Changed
 
+- Redesigned the web editor (ADR-0010): one resizable sidebar, an inspector that appears on
+  selection, a floating player, and an interface that follows the diagram's theme.
 - `@flowforge/layout` accepts an `elk` instance, so browsers can run ELK in a real worker; the
   built-in engine now loads lazily.
 

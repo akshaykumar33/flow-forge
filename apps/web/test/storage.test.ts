@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_DECISIONS } from '../src/decisions';
 import { loadWorkspace, saveWorkspace, type Workspace } from '../src/storage';
 
+const KEY = 'flowforge:workspace:v2';
+
 function memory(initial?: string) {
-  let value = initial ?? null;
-  return { getItem: () => value, setItem: (_: string, next: string) => void (value = next) };
+  const values = new Map(initial === undefined ? [] : [[KEY, initial]]);
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+  };
 }
 
 const workspace: Workspace = {
+  title: 'Orders',
   source: 'flowchart LR\n  a --> b\n',
   theme: 'blueprint',
   decisions: {
@@ -53,9 +59,19 @@ describe('workspace storage', () => {
       decisions: { accepted: { a: { key: '' } }, ignored: [1, 'x|y'], naming: { template: 3 } },
     });
     expect(loadWorkspace(memory(raw))).toEqual({
+      title: 'Untitled',
       source: 'flowchart LR',
-      theme: 'enterprise-dark',
       decisions: { ...EMPTY_DECISIONS, ignored: ['x|y'] },
+    });
+  });
+
+  it('keeps the work, but not the theme, saved before the redesign', () => {
+    const old = JSON.stringify({ ...workspace, title: undefined, theme: 'enterprise-dark' });
+    const store = { getItem: (key: string) => (key.endsWith(':v1') ? old : null) };
+    expect(loadWorkspace({ ...store, setItem: () => {} })).toEqual({
+      title: 'Untitled',
+      source: workspace.source,
+      decisions: workspace.decisions,
     });
   });
 });
