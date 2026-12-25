@@ -18,6 +18,11 @@ All notable changes to FlowForge are recorded here. The format follows
 - `@flowforge/layout` accepts an `elk` instance, so browsers can run ELK in a real worker; the
   built-in engine now loads lazily.
 
+### Security
+
+- Updated Next.js, DOMPurify, Vite, es-toolkit, cross-spawn and other dependencies to releases
+  without known advisories.
+
 ## [0.2.0] - 2026-10-31
 
 Second preview: more themes, PNG export, and cloud service awareness. Packages are not yet
