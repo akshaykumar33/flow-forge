@@ -108,11 +108,8 @@ export async function layoutModel(
   for (const node of model.nodes) {
     const lines = wrapText(node.label, maxLabelWidth, nodeFont, measure);
     nodeLines.set(node.id, lines);
-    const size = nodeSize(node, lines, nodeFont, measure);
-    // An icon sits above the label: grow the box by the icon plus a gap, never squeeze the text.
-    if (options.iconNodeIds?.has(node.id)) {
-      size.height += iconSize + ICON_GAP + (node.shape === 'cylinder' ? 10 : 0);
-    }
+    const icon = options.iconNodeIds?.has(node.id) ? iconSize : 0;
+    const size = nodeSize(node, lines, nodeFont, measure, icon);
     elkNodes.set(node.id, { id: node.id, ...size });
   }
 
@@ -204,8 +201,14 @@ export async function layoutModel(
       ...(options.iconNodeIds?.has(node.id) && {
         icon: {
           x: round(nodeBox.x + (nodeBox.width - iconSize) / 2),
-          // A cylinder's curved rim takes the top 16 px; start below it.
-          y: round(nodeBox.y + PADDING_Y + (node.shape === 'cylinder' ? 10 : 0)),
+          // Icon and label are centred as one block, lower in a cylinder because of its rim.
+          y: round(
+            nodeBox.y +
+              (nodeBox.height -
+                (iconSize + ICON_GAP + nodeLines.get(node.id)!.length * lineHeight(nodeFont))) /
+                2 +
+              (node.shape === 'cylinder' ? 5 : 0),
+          ),
           width: iconSize,
           height: iconSize,
         },
@@ -265,9 +268,11 @@ function nodeSize(
   lines: string[],
   font: TextStyle,
   measure: MeasureText,
+  /** Side of the icon above the label, or 0. The shape is sized to hold both, never to squeeze. */
+  icon: number,
 ): { width: number; height: number } {
-  const textWidth = Math.max(...lines.map((l) => measure(l, font)));
-  const textHeight = lines.length * lineHeight(font);
+  const textWidth = Math.max(icon, ...lines.map((l) => measure(l, font)));
+  const textHeight = lines.length * lineHeight(font) + (icon && icon + ICON_GAP);
   const width = Math.max(MIN_NODE.width, textWidth + PADDING_X * 2);
   const height = Math.max(MIN_NODE.height, textHeight + PADDING_Y * 2);
   return scaleForShape(node.shape, width, height, textWidth, textHeight);

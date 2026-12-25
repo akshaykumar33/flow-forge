@@ -6,6 +6,7 @@ import {
   checkReadability,
   estimateTextWidth,
   layoutModel,
+  lineHeight,
   overlaps,
   wrapText,
   type LayoutResult,
@@ -170,4 +171,33 @@ describe('scale', () => {
     expect(errors).toEqual([]);
     expect(elapsed).toBeLessThan(15_000);
   }, 30_000);
+});
+
+describe('icons', () => {
+  it('keeps the icon and label inside round and pointed shapes', async () => {
+    const model = await parseOk('flowchart LR\n  c((User)) --> d{Is it valid?} --> r[Service]\n');
+    const { layout } = await layoutModel(model, {
+      iconNodeIds: new Set(['c', 'd', 'r']),
+      iconSize: 30,
+    });
+    for (const id of ['c', 'd', 'r']) {
+      const n = layout.nodes[id]!;
+      const [cx, cy] = [n.x + n.width / 2, n.y + n.height / 2];
+      const label = n.lines.length * lineHeight({ fontSize: 14, fontWeight: 500 });
+      const textWidth = Math.max(
+        ...n.lines.map((l) => estimateTextWidth(l, { fontSize: 14, fontWeight: 500 })),
+      );
+      // Offsets from the centre of the icon's top corner and the label's bottom corner.
+      const corners = [
+        [n.icon!.width / 2, cy - n.icon!.y],
+        [textWidth / 2, n.icon!.y + n.icon!.height + 6 + label - cy],
+      ] as const;
+      expect(n.icon!.x + n.icon!.width / 2).toBeCloseTo(cx, 0);
+      for (const [dx, dy] of corners) {
+        if (id === 'c') expect(Math.hypot(dx, dy)).toBeLessThan(n.width / 2);
+        else if (id === 'd') expect(dx / (n.width / 2) + dy / (n.height / 2)).toBeLessThan(1);
+        else expect(dy).toBeLessThan(n.height / 2);
+      }
+    }
+  });
 });
