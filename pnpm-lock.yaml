@@ -65,6 +65,9 @@ importers:
       '@flowforge/renderer':
         specifier: workspace:*
         version: link:../../packages/renderer
+      '@flowforge/simulator':
+        specifier: workspace:*
+        version: link:../../packages/simulator
       '@flowforge/transforms':
         specifier: workspace:*
         version: link:../../packages/transforms
@@ -209,6 +212,12 @@ importers:
       jsdom:
         specifier: ^30.1.3
         version: 30.1.3
+
+  packages/simulator:
+    dependencies:
+      '@flowforge/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/transforms:
     dependencies:

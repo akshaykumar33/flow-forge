@@ -11,6 +11,7 @@ export default defineConfig({
       '@flowforge/parser': source('./packages/parser/src/node.ts'),
       '@flowforge/transforms': source('./packages/transforms/src/index.ts'),
       '@flowforge/providers': source('./packages/providers/src/index.ts'),
+      '@flowforge/simulator': source('./packages/simulator/src/index.ts'),
       '@flowforge/layout': source('./packages/layout/src/index.ts'),
       '@flowforge/renderer': source('./packages/renderer/src/index.ts'),
     },
