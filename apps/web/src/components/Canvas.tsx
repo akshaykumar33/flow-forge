@@ -10,6 +10,11 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react';
+import { themes } from '@flowforge/renderer';
+import { planFlow, type PlaybackState } from '@flowforge/simulator';
+import { FlowBar } from '../flow/FlowBar';
+import { FlowOverlay } from '../flow/overlay';
+import { usePlayback, useReducedMotion } from '../flow/usePlayback';
 import { sanitizeSvg } from '../sanitize';
 import { useEditor } from '../store';
 import { Minimap } from './Minimap';
@@ -23,8 +28,11 @@ const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
  * by construction and sanitised again before insertion; interaction is added around it.
  */
 export function Canvas() {
-  const { svg, layout, selectedId, select, reveal } = useEditor();
+  const { svg, model, layout, theme, selectedId, select, reveal } = useEditor();
   const safeSvg = useMemo(() => (svg ? sanitizeSvg(svg) : ''), [svg]);
+  // One object per diagram: React would re-insert the markup, and drop the flow overlay, whenever
+  // this object's identity changed.
+  const html = useMemo(() => ({ __html: safeSvg }), [safeSvg]);
   const viewport = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -126,6 +134,45 @@ export function Canvas() {
     if (press && !press.moved) select(press.nodeId);
   };
 
+  const [from, setFrom] = useState<string>();
+  const fromId = model?.nodes.some((n) => n.id === from) ? from : undefined;
+  const planned = useMemo(
+    () => (model ? planFlow(model, fromId ? { from: [fromId] } : {}) : { starts: [], stages: [] }),
+    [model, fromId],
+  );
+  // Every render of the diagram makes a new model. Keep the old plan when nothing about the flow
+  // changed, so switching theme or renaming does not interrupt playback.
+  const [plan, setPlan] = useState(planned);
+  if (plan !== planned && JSON.stringify(plan) !== JSON.stringify(planned)) setPlan(planned);
+
+  const diagram = useRef<HTMLDivElement>(null);
+  const overlay = useRef<FlowOverlay | undefined>(undefined);
+  const lastFrame = useRef<PlaybackState | undefined>(undefined);
+  const onFrame = useCallback((state: PlaybackState) => {
+    lastFrame.current = state;
+    overlay.current?.draw(state);
+  }, []);
+  const playback = usePlayback(plan.stages.length, onFrame);
+  const { reset } = playback;
+  const reducedMotion = useReducedMotion();
+
+  // A different flow starts from the beginning. Declared before the overlay effect below, so the
+  // new overlay never draws a stage of the old plan.
+  useEffect(reset, [plan, reset]);
+
+  useEffect(() => {
+    const root = diagram.current?.querySelector('svg');
+    if (!root || !model || !layout) return;
+    const created = new FlowOverlay(root, model, layout, plan, themes[theme].accent, reducedMotion);
+    overlay.current = created;
+    if (lastFrame.current) created.draw(lastFrame.current);
+    return () => {
+      created.destroy();
+      overlay.current = undefined;
+    };
+    // `theme` changes before the new SVG arrives; safeSvg is what actually swaps the diagram.
+  }, [safeSvg, model, layout, plan, theme, reducedMotion]);
+
   const selectedCss = selectedId
     ? `[data-node-id="${CSS.escape(selectedId)}"] > :is(rect, circle, polygon, path) { stroke: var(--accent); stroke-width: 3px; }`
     : '';
@@ -145,10 +192,11 @@ export function Canvas() {
         <style>{selectedCss}</style>
         {svg ? (
           <div
+            ref={diagram}
             className="absolute left-0 top-0 origin-top-left [&_[data-node-id]]:cursor-pointer"
             style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
             // Renderer output, escaped by construction and sanitised again (src/sanitize.ts).
-            dangerouslySetInnerHTML={{ __html: safeSvg }}
+            dangerouslySetInnerHTML={html}
           />
         ) : (
           <p className="absolute inset-0 grid place-items-center text-sm text-muted">
@@ -157,6 +205,16 @@ export function Canvas() {
         )}
       </div>
 
+      {model && svg && (
+        <FlowBar
+          model={model}
+          plan={plan}
+          playback={playback}
+          fromId={fromId}
+          selectedId={selectedId}
+          onFrom={setFrom}
+        />
+      )}
       {layout && <Minimap layout={layout} view={view} viewport={box} onCentre={centreOn} />}
 
       <div className="absolute bottom-3 right-3 flex items-center rounded-md border border-line bg-panel">

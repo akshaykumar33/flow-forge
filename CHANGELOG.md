@@ -8,6 +8,11 @@ All notable changes to FlowForge are recorded here. The format follows
 
 ### Added
 
+- Flow playback in the web editor: glowing connections and moving packets follow the arrows stage
+  by stage, with play, pause, step, reset, speed and "from this node". It respects reduced motion
+  and never affects exports.
+- `@flowforge/simulator`: `planFlow` orders a diagram's connections, plus the playback state
+  machine (ADR-0009).
 - Web editor: open Mermaid, Markdown and FlowForge JSON files (button or drag and drop), rename
   labels from a naming rule with a before/after preview, find nodes with `/`, a minimap for large
   diagrams, PNG export, and automatic saving in the browser. Opening a document can be undone.

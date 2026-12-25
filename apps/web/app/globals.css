@@ -66,6 +66,18 @@ body {
   background-size: 20px 20px;
 }
 
+/* Flow playback (src/flow): the rest of the diagram steps back so the flow stands out. */
+.ff-edges {
+  transition: opacity 180ms ease-out;
+}
+[data-flow-active] .ff-edges {
+  opacity: 0.4;
+}
+[data-flow-reached] > :is(rect, circle, polygon, path) {
+  stroke: var(--flow);
+  stroke-width: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

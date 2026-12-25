@@ -23,6 +23,7 @@
     "@flowforge/parser": "workspace:*",
     "@flowforge/providers": "workspace:*",
     "@flowforge/renderer": "workspace:*",
+    "@flowforge/simulator": "workspace:*",
     "@flowforge/transforms": "workspace:*",
     "dompurify": "^3.5.2",
     "elkjs": "0.12.0",
