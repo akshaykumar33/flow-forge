@@ -6,6 +6,7 @@ import type {
   GraphModel,
   NodeShape,
 } from '@flowforge/core';
+import { SHAPE_NAMES } from './shape-names.js';
 
 export type EmitResult =
   | {
@@ -36,7 +37,8 @@ const RESERVED_IDS = new Set([
   'href',
 ]);
 
-const SHAPE_BRACKETS: Record<Exclude<NodeShape, 'unknown'>, [string, string]> = {
+/** Shapes with bracket syntax. The rest are written as `id@{ shape: name, label: "..." }`. */
+const SHAPE_BRACKETS: Partial<Record<NodeShape, [string, string]>> = {
   rectangle: ['[', ']'],
   rounded: ['(', ')'],
   stadium: ['([', '])'],
@@ -92,8 +94,14 @@ export function toMermaid(model: GraphModel): EmitResult {
         ),
       );
     }
-    const [open, close] = SHAPE_BRACKETS[shape];
-    lines.push(`  ${node.id}${open}"${escapeLabel(node.label)}"${close}`);
+    const brackets = SHAPE_BRACKETS[shape];
+    const label = `"${escapeLabel(node.label)}"`;
+    lines.push(
+      brackets
+        ? `  ${node.id}${brackets[0]}${label}${brackets[1]}`
+        : // This syntax is YAML, where a backslash starts an escape.
+          `  ${node.id}@{ shape: ${SHAPE_NAMES[shape][0]}, label: ${label.replaceAll('\\', '#92;')} }`,
+    );
     if (node.inferences.length > 0) {
       const keys = node.inferences.map((i) => i.key).join(', ');
       losses.push(

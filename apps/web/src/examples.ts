@@ -56,4 +56,22 @@ export const EXAMPLES: readonly Example[] = [
   approve -->|yes| prod[Deploy to production]
 `,
   },
+  {
+    id: 'order-handling',
+    name: 'Order handling flowchart',
+    glyph: 'clipboard-text',
+    source: `flowchart TB
+  begin@{ shape: start } --> form@{ shape: manual-input, label: "Customer enters order" }
+  form --> check{In stock?}
+  check -->|yes| invoice@{ shape: doc, label: "Invoice" }
+  check -->|no| wait@{ shape: delay, label: "Wait for supplier" }
+  wait --> check
+  invoice --> pay@{ shape: browser, label: "Payment page" }
+  invoice --> copies@{ shape: docs, label: "Archived copies" }
+  pay --> pack[[Pack and ship]]
+  copies --> store@{ shape: lin-cyl, label: "Records" }
+  pack --> done@{ shape: stop }
+  note@{ shape: comment, label: "Refunds follow a separate process" } -.- pay
+`,
+  },
 ];

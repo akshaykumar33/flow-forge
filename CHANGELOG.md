@@ -6,6 +6,20 @@ All notable changes to FlowForge are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- 39 more shapes, so every shape in Mermaid 12 is now drawn: documents, clouds, buckets, browser
+  and terminal windows, people, folders, notes, delays, start and stop points and more. They work
+  in the editor, the CLI and Mermaid export (ADR-0012).
+- An order handling example that uses them.
+
+### Changed
+
+- Arrows end on the shape itself. They used to stop beside the sloping sides of diamonds,
+  hexagons and similar shapes.
+- `NodeShape` in `@flowforge/core` has new values. Code that switches over every shape needs to
+  handle them, and JSON models that use them cannot be read by 0.3.0 or older.
+
 ## [0.3.0] - 2026-12-25
 
 Third preview: a web editor that plays your diagrams. No breaking changes to the CLI or packages.

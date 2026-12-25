@@ -1,7 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { serializeModel, type GraphModel } from '@flowforge/core';
-import { parse } from '../src/node.js';
+import { parse, SHAPE_NAMES } from '../src/node.js';
 
 const fixture = (name: string) =>
   readFileSync(new URL(`./fixtures/${name}.mmd`, import.meta.url), 'utf8');
@@ -87,13 +89,34 @@ describe('parse: valid flowcharts', () => {
     expect(style('h')).toEqual(['none', 'none', 'dotted']);
   });
 
-  it('warns on shapes the model does not support instead of dropping them', async () => {
-    const result = await parse(fixture('kitchen-sink'));
-    expect(result.ok).toBe(true);
-    expect(result.ok && node(result.model, 'n2')?.shape).toBe('unknown');
-    expect(result.diagnostics).toContainEqual(
-      expect.objectContaining({ severity: 'warning', code: 'shape-unsupported', elementId: 'n2' }),
+  it('reads every name Mermaid has for every shape', async () => {
+    const names = Object.entries(SHAPE_NAMES).flatMap(([shape, all]) =>
+      // Names with underscores or inner capitals are internal; Mermaid rejects them in source.
+      all.filter((name) => /^[a-z-]+$/.test(name)).map((name) => [name, shape] as const),
     );
+    const accepted = [];
+    for (const [name, shape] of names) {
+      const result = await parse(`flowchart LR\n  n@{ shape: ${name}, label: "x" }\n`);
+      if (!result.ok) continue; // Bracket syntax only, such as `doublecircle`.
+      accepted.push(name);
+      expect([name, node(result.model, 'n')?.shape]).toEqual([name, shape]);
+      expect(result.diagnostics).toEqual([]);
+    }
+    for (const [name] of Object.values(SHAPE_NAMES)) expect(accepted).toContain(name);
+  });
+
+  it('knows every shape this version of Mermaid documents', () => {
+    const chunks = join(
+      dirname(createRequire(import.meta.url).resolve('mermaid')),
+      'chunks/mermaid.core',
+    );
+    const known = new Set<string>(Object.values(SHAPE_NAMES).flat());
+    const documented = readdirSync(chunks)
+      .filter((f) => f.endsWith('.mjs'))
+      .flatMap((f) => [...readFileSync(join(chunks, f), 'utf8').matchAll(/shortName: "([^"]+)"/g)])
+      .map((m) => m[1]!);
+    expect(documented.length).toBeGreaterThan(40);
+    expect(documented.filter((name) => !known.has(name))).toEqual([]);
   });
 
   it('stores labels as plain text with script content removed', async () => {

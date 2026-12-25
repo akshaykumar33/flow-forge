@@ -12,7 +12,7 @@ provider-aware architecture diagrams.
 ## What works today
 
 - Parse `flowchart` / `graph` source into a renderer-independent model: nodes, edges, nested
-  subgraphs, all classic shapes, arrow heads and line styles, with Mermaid's own IDs preserved.
+  subgraphs, all 53 Mermaid shapes (documents, clouds, buckets, people, notes and more), arrow heads and line styles, with Mermaid's own IDs preserved.
 - Syntax errors come back as diagnostics with a line number, never as thrown exceptions.
 - Export the model back to Mermaid. Anything Mermaid cannot carry is reported, not dropped.
 - Rename labels with naming templates, with diff, undo and revert. Transforms can change how a
@@ -20,8 +20,7 @@ provider-aware architecture diagrams.
 - Deterministic output: the same input always produces the same bytes.
 - Input limits for source size and edge count.
 
-Not supported yet: other diagram types (sequence, ER, class, state), per-node source positions,
-and Mermaid's newer `@{ shape: … }` shapes beyond `rounded`.
+Not supported yet: other diagram types (sequence, ER, class, state), per-node source positions,.
 
 ## Quickstart (from source)
 
