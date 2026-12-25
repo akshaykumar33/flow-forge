@@ -1,6 +1,6 @@
 {
   "name": "@flowforge/web",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "The FlowForge editor: a static, client-only web app (ADR-0008).",
   "license": "MIT",
