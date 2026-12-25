@@ -1,6 +1,13 @@
 'use client';
 
-import { ChevronDown, PanelLeft, Redo2, Search, Undo2 } from 'lucide-react';
+import {
+  ArrowUUpLeft,
+  ArrowUUpRight,
+  CaretDown,
+  Export,
+  MagnifyingGlass,
+  SidebarSimple,
+} from '@phosphor-icons/react';
 import { DropdownMenu } from 'radix-ui';
 import { EXPORTS, exportDiagram } from '../actions';
 import { useEditor } from '../store';
@@ -19,10 +26,10 @@ export function Header({ saveStatus }: { saveStatus: SaveStatus }) {
   const { sidebarOpen, setSidebarOpen, setCommandOpen } = useEditor();
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-1 px-3">
+    <header className="flex h-16 shrink-0 items-center gap-1 px-3">
       {!sidebarOpen && (
         <IconButton label="Show sidebar" onClick={() => setSidebarOpen(true)}>
-          <PanelLeft aria-hidden />
+          <SidebarSimple aria-hidden weight="duotone" />
         </IconButton>
       )}
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -34,7 +41,7 @@ export function Header({ saveStatus }: { saveStatus: SaveStatus }) {
             placeholder="Untitled"
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            className="field-sizing-content h-9 min-w-20 max-w-full truncate rounded-lg px-2 font-serif text-lg font-medium tracking-[-0.01em] placeholder:text-muted hover:bg-hover focus:bg-hover"
+            className="field-sizing-content h-9 min-w-20 max-w-full truncate rounded-lg px-2 font-serif text-[15px] md:text-[22px] font-medium tracking-[-0.02em] placeholder:text-muted hover:bg-hover focus:bg-hover"
           />
         </h1>
         <span
@@ -47,10 +54,10 @@ export function Header({ saveStatus }: { saveStatus: SaveStatus }) {
 
       <div role="group" aria-label="History" className="hidden sm:flex">
         <IconButton label="Undo" shortcut="Ctrl Z" inactive={past.length === 0} onClick={undo}>
-          <Undo2 aria-hidden />
+          <ArrowUUpLeft aria-hidden />
         </IconButton>
         <IconButton label="Redo" shortcut="Ctrl ⇧ Z" inactive={future.length === 0} onClick={redo}>
-          <Redo2 aria-hidden />
+          <ArrowUUpRight aria-hidden />
         </IconButton>
       </div>
       <IconButton
@@ -58,27 +65,29 @@ export function Header({ saveStatus }: { saveStatus: SaveStatus }) {
         shortcut="Ctrl K"
         onClick={() => setCommandOpen(true)}
       >
-        <Search aria-hidden />
+        <MagnifyingGlass aria-hidden weight="duotone" />
       </IconButton>
       <ThemePicker />
 
       <DropdownMenu.Root>
         <DropdownMenu.Trigger
-          className="button button-primary ml-2 pr-2.5"
+          className="button button-primary ml-2 pl-3 pr-2.5"
           disabled={!model || !svg}
         >
+          <Export aria-hidden weight="bold" className="size-4" />
           Export
-          <ChevronDown aria-hidden className="size-3.5" />
+          <CaretDown aria-hidden weight="bold" className="size-3" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content align="end" sideOffset={8} className="floating popover w-64">
-            {EXPORTS.map(({ format, name, hint }) => (
+          <DropdownMenu.Content align="end" sideOffset={8} className="floating popover w-72">
+            {EXPORTS.map(({ format, name, hint, Icon }) => (
               <DropdownMenu.Item
                 key={format}
                 onSelect={() => void exportDiagram(format)}
-                className="menu-item justify-between"
+                className="menu-item"
               >
-                <span>{name}</span>
+                <Icon aria-hidden weight="duotone" className="size-[18px] shrink-0 text-accent" />
+                <span className="flex-1">{name}</span>
                 <span className="text-xs text-muted">{hint}</span>
               </DropdownMenu.Item>
             ))}

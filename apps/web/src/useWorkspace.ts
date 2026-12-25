@@ -32,15 +32,16 @@ export function useAutosave(): SaveStatus {
     if (saved) useEditor.getState().restore(saved);
     // Runs after hydration, because the page is pre-rendered without a window.
     if (!saved?.theme && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      useEditor.getState().setTheme('ink');
+      useEditor.getState().setTheme('ember');
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const save = () => {
       clearTimeout(timer);
       timer = undefined;
-      const { title, source, theme, decisions } = useEditor.getState();
-      const ok = store !== undefined && saveWorkspace(store, { title, source, theme, decisions });
+      const { title, source, theme, icons, decisions } = useEditor.getState();
+      const ok =
+        store !== undefined && saveWorkspace(store, { title, source, theme, icons, decisions });
       setStatus(ok ? 'saved' : 'unavailable');
     };
     const unsubscribe = useEditor.subscribe((now, before) => {
@@ -48,6 +49,7 @@ export function useAutosave(): SaveStatus {
         now.title === before.title &&
         now.source === before.source &&
         now.theme === before.theme &&
+        now.icons === before.icons &&
         now.decisions === before.decisions
       )
         return;

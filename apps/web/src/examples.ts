@@ -1,6 +1,9 @@
+import type { GlyphName } from '@flowforge/renderer';
+
 export interface Example {
   id: string;
   name: string;
+  glyph: GlyphName;
   source: string;
 }
 
@@ -9,6 +12,7 @@ export const EXAMPLES: readonly Example[] = [
   {
     id: 'azure-web-app',
     name: 'Azure web application',
+    glyph: 'browser',
     source: `flowchart LR
   user((User)) -->|HTTPS| fd[Azure Front Door]
   subgraph azure[Azure Subscription]
@@ -25,6 +29,7 @@ export const EXAMPLES: readonly Example[] = [
   {
     id: 'aws-serverless',
     name: 'AWS serverless API',
+    glyph: 'lightning',
     source: `flowchart LR
   client((Client)) --> cf[CloudFront]
   subgraph aws[AWS Production]
@@ -40,6 +45,7 @@ export const EXAMPLES: readonly Example[] = [
   {
     id: 'ci-cd',
     name: 'CI/CD pipeline',
+    glyph: 'rocket-launch',
     source: `flowchart LR
   dev((Developer)) -->|push| repo[Git repository]
   repo --> build[Build]

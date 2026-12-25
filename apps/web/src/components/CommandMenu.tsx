@@ -2,12 +2,13 @@
 
 import { themes } from '@flowforge/renderer';
 import { Command } from 'cmdk';
-import { FileDown, FilePlus2, FolderOpen, Palette, Play, Shapes, Square } from 'lucide-react';
+import { FilePlus, FolderOpen, Palette, Play } from '@phosphor-icons/react';
 import { Dialog } from 'radix-ui';
 import { useEffect, type ReactNode } from 'react';
 import { EXPORTS, exportDiagram, pickFile } from '../actions';
 import { EXAMPLES } from '../examples';
 import { useEditor } from '../store';
+import { Glyph, NodeGlyph } from '../ui/Glyph';
 import { THEME_ORDER } from '../ui/appearance';
 
 const groupClass =
@@ -22,7 +23,7 @@ function Item(props: { value: string; onRun(): void; icon: ReactNode; children: 
         setCommandOpen(false);
         props.onRun();
       }}
-      className="menu-item [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted"
+      className="menu-item text-ink [&>svg]:text-muted [&_svg]:size-4 [&_svg]:shrink-0"
     >
       {props.icon}
       <span className="truncate">{props.children}</span>
@@ -76,7 +77,7 @@ export function CommandMenu() {
                     <Item
                       key={n.id}
                       value={`${n.label} ${n.id} node`}
-                      icon={<Square aria-hidden />}
+                      icon={<NodeGlyph node={n} />}
                       onRun={() => revealNode(n.id)}
                     >
                       {n.label || n.id}
@@ -85,24 +86,32 @@ export function CommandMenu() {
                 </Command.Group>
               )}
               <Command.Group heading="Diagram" className={groupClass}>
-                <Item value="play flow" icon={<Play aria-hidden />} onRun={() => playFlow()}>
+                <Item
+                  value="play flow"
+                  icon={<Play aria-hidden weight="duotone" />}
+                  onRun={() => playFlow()}
+                >
                   Play flow
                 </Item>
                 <Item
                   value="new blank diagram"
-                  icon={<FilePlus2 aria-hidden />}
+                  icon={<FilePlus aria-hidden weight="duotone" />}
                   onRun={() => openSource('Untitled', '')}
                 >
                   New diagram
                 </Item>
-                <Item value="open file" icon={<FolderOpen aria-hidden />} onRun={pickFile}>
+                <Item
+                  value="open file"
+                  icon={<FolderOpen aria-hidden weight="duotone" />}
+                  onRun={pickFile}
+                >
                   Open file…
                 </Item>
-                {EXPORTS.map(({ format, name }) => (
+                {EXPORTS.map(({ format, name, Icon }) => (
                   <Item
                     key={format}
                     value={`export ${name}`}
-                    icon={<FileDown aria-hidden />}
+                    icon={<Icon aria-hidden weight="duotone" />}
                     onRun={() => void exportDiagram(format)}
                   >
                     Export {name}
@@ -114,7 +123,7 @@ export function CommandMenu() {
                   <Item
                     key={x.id}
                     value={`example ${x.name}`}
-                    icon={<Shapes aria-hidden />}
+                    icon={<Glyph name={x.glyph} />}
                     onRun={() => openSource(x.name, x.source)}
                   >
                     {x.name}
@@ -126,7 +135,7 @@ export function CommandMenu() {
                   <Item
                     key={id}
                     value={`theme ${themes[id].name}`}
-                    icon={<Palette aria-hidden />}
+                    icon={<Palette aria-hidden weight="duotone" />}
                     onRun={() => setTheme(id)}
                   >
                     {themes[id].name}

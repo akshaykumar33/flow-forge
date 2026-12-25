@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_DECISIONS } from '../src/decisions';
 import { loadWorkspace, saveWorkspace, type Workspace } from '../src/storage';
 
-const KEY = 'flowforge:workspace:v2';
+const KEY = 'flowforge:workspace:v3';
 
 function memory(initial?: string) {
   const values = new Map(initial === undefined ? [] : [[KEY, initial]]);
@@ -16,6 +16,7 @@ const workspace: Workspace = {
   title: 'Orders',
   source: 'flowchart LR\n  a --> b\n',
   theme: 'blueprint',
+  icons: false,
   decisions: {
     accepted: {
       a: {
@@ -61,6 +62,7 @@ describe('workspace storage', () => {
     expect(loadWorkspace(memory(raw))).toEqual({
       title: 'Untitled',
       source: 'flowchart LR',
+      icons: true,
       decisions: { ...EMPTY_DECISIONS, ignored: ['x|y'] },
     });
   });
@@ -71,6 +73,7 @@ describe('workspace storage', () => {
     expect(loadWorkspace({ ...store, setItem: () => {} })).toEqual({
       title: 'Untitled',
       source: workspace.source,
+      icons: false,
       decisions: workspace.decisions,
     });
   });

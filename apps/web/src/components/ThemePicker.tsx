@@ -1,8 +1,8 @@
 'use client';
 
 import { themes, type Theme, type ThemeId } from '@flowforge/renderer';
-import { Palette } from 'lucide-react';
-import { Popover, RadioGroup } from 'radix-ui';
+import { Palette } from '@phosphor-icons/react';
+import { Popover, RadioGroup, Switch } from 'radix-ui';
 import { useEditor } from '../store';
 import { THEME_ORDER } from '../ui/appearance';
 import { IconButton } from '../ui/IconButton';
@@ -31,28 +31,32 @@ function Swatch({ theme }: { theme: Theme }) {
       <path d="M36 32H70M36 32H52V44H70" fill="none" stroke={theme.edge} />
       <path d="M36 32H52V20H70" fill="none" stroke={theme.accent} strokeWidth="1.75" />
       <rect x="10" y="24.5" {...node} stroke={theme.accent} strokeWidth="1.75" />
-      <rect x="70" y="12.5" {...node} />
-      <rect x="70" y="36.5" {...node} />
+      <rect x="70" y="12.5" {...node} stroke={theme.tones?.data ?? theme.nodeStroke} />
+      <rect x="70" y="36.5" {...node} stroke={theme.tones?.messaging ?? theme.nodeStroke} />
     </svg>
   );
 }
 
 export function ThemePicker() {
-  const { theme, setTheme } = useEditor();
+  const { theme, setTheme, icons, setIcons } = useEditor();
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
         <IconButton label="Theme">
-          <Palette aria-hidden />
+          <Palette aria-hidden weight="duotone" />
         </IconButton>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={8} className="floating popover w-[336px] p-4">
+        <Popover.Content
+          align="end"
+          sideOffset={8}
+          className="floating popover max-h-[80dvh] w-[min(440px,calc(100vw-24px))] overflow-auto p-4"
+        >
           <RadioGroup.Root
             aria-label="Theme"
             value={theme}
             onValueChange={(id) => setTheme(id as ThemeId)}
-            className="grid grid-cols-2 gap-3"
+            className="grid grid-cols-2 gap-3 sm:grid-cols-3"
           >
             {THEME_ORDER.map((id) => (
               <RadioGroup.Item
@@ -69,6 +73,19 @@ export function ThemePicker() {
               </RadioGroup.Item>
             ))}
           </RadioGroup.Root>
+          <label className="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4">
+            <span>
+              Icons
+              <span className="block text-xs text-muted">Show what kind of thing each node is</span>
+            </span>
+            <Switch.Root
+              checked={icons}
+              onCheckedChange={setIcons}
+              className="h-6 w-10 shrink-0 rounded-full bg-line p-0.5 transition-colors data-[state=checked]:bg-spot"
+            >
+              <Switch.Thumb className="block size-5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-4" />
+            </Switch.Root>
+          </label>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

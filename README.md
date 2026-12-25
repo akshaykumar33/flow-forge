@@ -110,7 +110,7 @@ if (result.ok) {
 | `@flowforge/transforms` | Guarded transforms, naming profiles, model diff, undo/redo history                             |
 | `@flowforge/providers`  | Azure, AWS and Google Cloud service registry and cautious recognition (no icons, ADR-0007)     |
 | `@flowforge/layout`     | ELK layout and readability checks                                                              |
-| `@flowforge/renderer`   | Themed, sanitised SVG output (8 themes)                                                        |
+| `@flowforge/renderer`   | Themed, sanitised SVG output (12 themes)                                                       |
 | `@flowforge/simulator`  | Flow order and playback state; visual playback only, no timing model yet (ADR-0009)            |
 | `@flowforge/cli`        | The `flowforge` command                                                                        |
 
@@ -160,7 +160,7 @@ pnpm --filter @flowforge/web e2e        # Playwright tests against the static bu
 
 Works today: live preview while typing, problems with line numbers (click to jump), opening
 Mermaid, Markdown and JSON files, naming rules with a preview of every rename, accepting or
-ignoring suggested services, undo and redo, a command menu (Ctrl/Cmd+K or `/`), a minimap, eight themes, and
+ignoring suggested services, undo and redo, a command menu (Ctrl/Cmd+K or `/`), a minimap, twelve themes, and
 export to SVG, PNG, Mermaid and JSON. Your work is saved in this browser only. Not yet: icon
 packs, several saved projects and animated export.
 

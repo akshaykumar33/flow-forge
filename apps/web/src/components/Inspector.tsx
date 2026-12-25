@@ -2,9 +2,10 @@
 
 import type { Inference } from '@flowforge/core';
 import { serviceById } from '@flowforge/providers';
-import { Play, X } from 'lucide-react';
+import { Play, X } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { useEditor } from '../store';
+import { NodeGlyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
 
 const KEY_NAMES: Record<string, string> = {
@@ -54,10 +55,13 @@ export function Inspector() {
       aria-label="Inspector"
       className="floating card-in absolute inset-x-3 bottom-20 z-10 max-h-[45%] overflow-auto rounded-2xl p-5 md:inset-x-auto md:bottom-auto md:right-4 md:top-1 md:max-h-[calc(100%-7rem)] md:w-[300px]"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex items-start justify-between gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-hover [&_svg]:size-6">
+          <NodeGlyph node={node} />
+        </span>
+        <div className="min-w-0 flex-1">
           <p className="truncate text-xs text-muted">{group?.label ?? 'Node'}</p>
-          <h2 className="text-balance break-words font-serif text-2xl font-medium leading-tight tracking-[-0.015em]">
+          <h2 className="text-balance break-words font-serif text-[22px] font-medium leading-tight tracking-[-0.02em]">
             {node.label || node.id}
           </h2>
         </div>
@@ -67,7 +71,7 @@ export function Inspector() {
       </div>
 
       <button type="button" className="button mt-4 w-full" onClick={() => playFlow(node.id)}>
-        <Play aria-hidden className="size-3 fill-current" /> Play from here
+        <Play aria-hidden weight="fill" className="size-3.5 text-accent" /> Play from here
       </button>
 
       {open.length > 0 && (

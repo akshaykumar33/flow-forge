@@ -36,6 +36,8 @@ interface EditorState {
   title: string;
   source: string;
   theme: ThemeId;
+  /** Whether recognised nodes show an icon for their kind. */
+  icons: boolean;
   model?: GraphModel;
   /** The model before the naming rule, which previews compare against. */
   baseModel?: GraphModel;
@@ -60,6 +62,7 @@ interface EditorState {
   setTitle(title: string): void;
   setSource(source: string): void;
   setTheme(theme: ThemeId): void;
+  setIcons(icons: boolean): void;
   setResult(result: PipelineOutput): void;
   /** Forgets the diagram, for an empty document, so nothing stale can be shown or exported. */
   clearResult(): void;
@@ -101,7 +104,8 @@ export const useEditor = create<EditorState>((set) => {
   return {
     title: EXAMPLES[0]!.name,
     source: EXAMPLES[0]!.source,
-    theme: 'paper',
+    theme: 'clay',
+    icons: true,
     diagnostics: [],
     suggestions: [],
     decisions: EMPTY_DECISIONS,
@@ -114,6 +118,7 @@ export const useEditor = create<EditorState>((set) => {
     setTitle: (title) => set({ title }),
     setSource: (source) => set({ source }),
     setTheme: (theme) => set({ theme }),
+    setIcons: (icons) => set({ icons }),
     // A failed parse keeps the last good diagram on screen, so a typo never blanks the canvas.
     setResult: ({ model, baseModel, svg, layout, diagnostics, suggestions }) =>
       set((state) => ({
@@ -159,8 +164,8 @@ export const useEditor = create<EditorState>((set) => {
         selectedId: undefined,
         flowFrom: undefined,
       })),
-    restore: ({ title, source, theme, decisions }) =>
-      set({ title, source, decisions, ...(theme && { theme }) }),
+    restore: ({ title, source, theme, icons, decisions }) =>
+      set({ title, source, icons, decisions, ...(theme && { theme }) }),
     setNaming: (naming) =>
       decide(({ naming: _previous, ...rest }) => (naming ? { ...rest, naming } : rest)),
     accept: (s) =>

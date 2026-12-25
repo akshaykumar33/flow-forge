@@ -2,7 +2,14 @@
 
 import type { GraphModel } from '@flowforge/core';
 import type { FlowPlan } from '@flowforge/simulator';
-import { Pause, Play, RotateCcw, StepBack, StepForward, X } from 'lucide-react';
+import {
+  ArrowCounterClockwise,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  X,
+} from '@phosphor-icons/react';
 import { Slider } from 'radix-ui';
 import { IconButton } from '../ui/IconButton';
 import type { Playback } from './usePlayback';
@@ -47,7 +54,7 @@ export function FlowBar({ model, plan, playback, fromId, onClearFrom }: Props) {
       {/* Announced when stepping by hand; silent while playing, where it would never stop. */}
       <p
         aria-live={playing ? 'off' : 'polite'}
-        className="max-w-full truncate rounded-full bg-page/85 px-3 font-serif text-lg empty:hidden"
+        className="max-w-full truncate rounded-full bg-page/85 px-3 font-serif text-[22px] tracking-[-0.015em] empty:hidden"
       >
         {caption}
       </p>
@@ -59,19 +66,19 @@ export function FlowBar({ model, plan, playback, fromId, onClearFrom }: Props) {
           inactive={state.stage < 0}
           onClick={playback.back}
         >
-          <StepBack aria-hidden />
+          <SkipBack aria-hidden weight="fill" />
         </IconButton>
         <button
           type="button"
           aria-label={playing ? 'Pause flow' : 'Play flow'}
           aria-disabled={total === 0}
           onClick={() => total > 0 && playback.toggle()}
-          className="mx-1 grid size-9 shrink-0 place-items-center rounded-full bg-ink text-page transition-transform duration-100 active:scale-95 aria-disabled:opacity-30"
+          className="mx-1 grid size-9 shrink-0 place-items-center rounded-full bg-spot text-on-spot transition-transform duration-100 active:scale-95 aria-disabled:opacity-30"
         >
           {playing ? (
-            <Pause aria-hidden className="size-4 fill-current" strokeWidth={0} />
+            <Pause aria-hidden weight="fill" className="size-4" />
           ) : (
-            <Play aria-hidden className="ml-0.5 size-4 fill-current" strokeWidth={0} />
+            <Play aria-hidden weight="fill" className="ml-0.5 size-4" />
           )}
         </button>
         <IconButton
@@ -81,7 +88,7 @@ export function FlowBar({ model, plan, playback, fromId, onClearFrom }: Props) {
           inactive={total === 0 || (state.stage === total - 1 && state.mode === 'paused')}
           onClick={playback.forward}
         >
-          <StepForward aria-hidden />
+          <SkipForward aria-hidden weight="fill" />
         </IconButton>
 
         <Slider.Root
@@ -93,12 +100,12 @@ export function FlowBar({ model, plan, playback, fromId, onClearFrom }: Props) {
           className="relative mx-3 flex h-8 w-28 touch-none items-center sm:w-40"
         >
           <Slider.Track className="relative h-1 w-full overflow-hidden rounded-full bg-line">
-            <Slider.Range className="absolute h-full rounded-full bg-accent" />
+            <Slider.Range className="absolute h-full rounded-full bg-spot" />
           </Slider.Track>
           <Slider.Thumb
             aria-label="Stage"
             aria-valuetext={state.stage < 0 ? 'Start' : `Stage ${state.stage + 1} of ${total}`}
-            className="block size-3.5 rounded-full bg-accent ring-[3px] ring-raised"
+            className="block size-3.5 rounded-full bg-spot ring-[3px] ring-raised"
           />
         </Slider.Root>
         <span className="min-w-9 text-center text-xs tabular-nums text-muted">
@@ -120,7 +127,7 @@ export function FlowBar({ model, plan, playback, fromId, onClearFrom }: Props) {
           inactive={state.stage < 0}
           onClick={playback.reset}
         >
-          <RotateCcw aria-hidden />
+          <ArrowCounterClockwise aria-hidden />
         </IconButton>
         {fromId && (
           <button

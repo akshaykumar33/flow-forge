@@ -1,6 +1,6 @@
 'use client';
 
-import { PanelLeft } from 'lucide-react';
+import { Code, SidebarSimple, TextAa, TreeStructure, type Icon } from '@phosphor-icons/react';
 import { Tabs } from 'radix-ui';
 import { useEditor, type SideTab } from '../store';
 import { IconButton } from '../ui/IconButton';
@@ -8,10 +8,10 @@ import { NamingPanel } from './NamingPanel';
 import { Outline } from './Outline';
 import { GOTO_LINE_EVENT, SourceEditor } from './SourceEditor';
 
-const TABS: [SideTab, string][] = [
-  ['source', 'Source'],
-  ['outline', 'Outline'],
-  ['naming', 'Naming'],
+const TABS: [SideTab, string, Icon][] = [
+  ['source', 'Source', Code],
+  ['outline', 'Outline', TreeStructure],
+  ['naming', 'Naming', TextAa],
 ];
 
 /** What needs attention, in the reader's words, right under the text that caused it. */
@@ -55,24 +55,45 @@ export function Sidebar() {
     <Tabs.Root
       value={sideTab}
       onValueChange={(tab) => showTab(tab as SideTab)}
-      className="flex h-full min-w-[280px] flex-col bg-side"
+      className="flex h-full min-w-[280px] flex-col bg-side transition-colors duration-300"
     >
-      <div className="flex h-14 shrink-0 items-center justify-between pl-5 pr-3">
-        <span className="font-serif text-lg font-medium tracking-[-0.01em]">FlowForge</span>
+      <div className="flex h-16 shrink-0 items-center justify-between pl-5 pr-3">
+        <span className="flex items-center gap-2.5 font-serif text-[22px] font-medium tracking-[-0.02em]">
+          <svg aria-hidden viewBox="0 0 24 24" className="size-6 text-spot">
+            <path
+              d="M5 18.5C12 18.5 12 5.5 19 5.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+            <circle cx="5" cy="18.5" r="3.25" fill="currentColor" />
+            <circle
+              cx="19"
+              cy="5.5"
+              r="3.25"
+              fill="var(--side)"
+              stroke="currentColor"
+              strokeWidth="2"
+            />
+          </svg>
+          FlowForge
+        </span>
         <IconButton label="Hide sidebar" onClick={() => setSidebarOpen(false)}>
-          <PanelLeft aria-hidden />
+          <SidebarSimple aria-hidden weight="duotone" />
         </IconButton>
       </div>
       <Tabs.List
         aria-label="Sidebar"
         className="mx-5 mb-4 grid shrink-0 grid-cols-3 rounded-[10px] bg-hover p-0.5"
       >
-        {TABS.map(([id, label]) => (
+        {TABS.map(([id, label, Icon]) => (
           <Tabs.Trigger
             key={id}
             value={id}
-            className="h-7 rounded-lg text-muted data-[state=active]:bg-raised data-[state=active]:font-medium data-[state=active]:text-ink data-[state=active]:shadow-sm"
+            className="flex h-7 items-center justify-center gap-1.5 rounded-lg text-muted data-[state=active]:bg-raised data-[state=active]:font-medium data-[state=active]:text-ink data-[state=active]:shadow-sm"
           >
+            <Icon aria-hidden weight="duotone" className="size-4" />
             {label}
           </Tabs.Trigger>
         ))}

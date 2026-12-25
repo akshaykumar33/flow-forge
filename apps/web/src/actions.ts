@@ -1,3 +1,4 @@
+import { BezierCurve, BracketsCurly, FileCode, FileImage, type Icon } from '@phosphor-icons/react';
 import { serializeModel } from '@flowforge/core';
 import { toMermaid } from '@flowforge/parser';
 import { toast } from 'sonner';
@@ -21,11 +22,11 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : S
 
 export type ExportFormat = 'png' | 'svg' | 'mmd' | 'json';
 
-export const EXPORTS: { format: ExportFormat; name: string; hint: string }[] = [
-  { format: 'png', name: 'PNG image', hint: 'For slides and chat' },
-  { format: 'svg', name: 'SVG vector', hint: 'Sharp at any size' },
-  { format: 'mmd', name: 'Mermaid source', hint: 'For docs and READMEs' },
-  { format: 'json', name: 'FlowForge model', hint: 'Keeps every choice' },
+export const EXPORTS: { format: ExportFormat; name: string; hint: string; Icon: Icon }[] = [
+  { format: 'png', name: 'PNG image', hint: 'For slides and chat', Icon: FileImage },
+  { format: 'svg', name: 'SVG vector', hint: 'Sharp at any size', Icon: BezierCurve },
+  { format: 'mmd', name: 'Mermaid source', hint: 'For docs and READMEs', Icon: FileCode },
+  { format: 'json', name: 'FlowForge model', hint: 'Keeps every choice', Icon: BracketsCurly },
 ];
 
 export async function exportDiagram(format: ExportFormat): Promise<void> {

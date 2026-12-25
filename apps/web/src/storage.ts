@@ -4,9 +4,10 @@ import { themes, type ThemeId } from '@flowforge/renderer';
 import type { LabelCase, NamingProfile } from '@flowforge/transforms';
 import { EMPTY_DECISIONS, type Decisions } from './decisions';
 
-const KEY = 'flowforge:workspace:v2';
-/** Before the redesign: no title, and a theme chosen for the old look, so the theme is not kept. */
-const OLD_KEY = 'flowforge:workspace:v1';
+const KEY = 'flowforge:workspace:v3';
+/** Earlier looks, newest first. Their themes were chosen for a different interface, so only the
+ * work is kept. */
+const OLD_KEYS = ['flowforge:workspace:v2', 'flowforge:workspace:v1'];
 const MAX_TITLE = 200;
 
 export interface Workspace {
@@ -14,6 +15,8 @@ export interface Workspace {
   source: string;
   /** Absent when nothing usable was stored; the editor then follows the system's appearance. */
   theme?: ThemeId;
+  /** Whether recognised nodes show an icon. */
+  icons: boolean;
   decisions: Decisions;
 }
 
@@ -39,7 +42,8 @@ export function loadWorkspace(store: Store): Workspace | undefined {
   try {
     raw = JSON.parse(store.getItem(KEY) ?? 'null');
     if (raw === null) {
-      raw = JSON.parse(store.getItem(OLD_KEY) ?? 'null');
+      const old = OLD_KEYS.map((key) => store.getItem(key)).find((text) => text !== null);
+      raw = JSON.parse(old ?? 'null');
       current = false;
     }
   } catch {
@@ -52,6 +56,7 @@ export function loadWorkspace(store: Store): Workspace | undefined {
     title: typeof raw.title === 'string' ? raw.title.slice(0, MAX_TITLE) : 'Untitled',
     source: raw.source,
     ...(Object.hasOwn(themes, theme) && { theme: theme as ThemeId }),
+    icons: raw.icons !== false,
     decisions: readDecisions(raw.decisions),
   };
 }

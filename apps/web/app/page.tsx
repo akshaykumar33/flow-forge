@@ -10,10 +10,9 @@ import { CommandMenu } from '../src/components/CommandMenu';
 import { Header } from '../src/components/Header';
 import { Sidebar } from '../src/components/Sidebar';
 import { ACCEPTED_FILES } from '../src/document';
-import { themes } from '@flowforge/renderer';
 import { Pipeline } from '../src/pipeline/pipeline';
 import { useEditor } from '../src/store';
-import { appearanceOf } from '../src/ui/appearance';
+import { appearanceOf, interfaceColours } from '../src/ui/appearance';
 import { useAutosave, useOpenFile } from '../src/useWorkspace';
 
 /** Waits this long after the last keystroke before re-parsing. */
@@ -24,6 +23,7 @@ export default function EditorPage() {
   const theme = useEditor((s) => s.theme);
   const decisions = useEditor((s) => s.decisions);
   const title = useEditor((s) => s.title);
+  const icons = useEditor((s) => s.icons);
   const sidebarOpen = useEditor((s) => s.sidebarOpen);
   const setSidebarOpen = useEditor((s) => s.setSidebarOpen);
   const pipeline = useRef<Pipeline | undefined>(undefined);
@@ -43,11 +43,11 @@ export default function EditorPage() {
     // Nothing to parse is a starting point, not a mistake.
     if (source.trim() === '') return useEditor.getState().clearResult();
     const timer = setTimeout(async () => {
-      const result = await pipeline.current?.run(source, theme, decisions, title);
+      const result = await pipeline.current?.run(source, { theme, decisions, title, icons });
       if (result) setResult(result);
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [source, theme, decisions, title]);
+  }, [source, theme, decisions, title, icons]);
 
   // Undo and redo of decisions. Inside the source editor and form fields the browser's own
   // text undo applies instead, so typing is never undone by a diagram-level shortcut.
@@ -69,8 +69,12 @@ export default function EditorPage() {
   const appearance = appearanceOf(theme);
   useEffect(() => {
     // On the root element, so menus and dialogs rendered outside this tree follow too.
-    document.documentElement.dataset.appearance = appearance;
-  }, [appearance]);
+    const root = document.documentElement;
+    root.dataset.appearance = appearance;
+    for (const [name, value] of Object.entries(interfaceColours(theme))) {
+      root.style.setProperty(`--${name}`, value);
+    }
+  }, [appearance, theme]);
 
   // On a narrow screen the source sits above the diagram, and starts closed.
   const [narrow, setNarrow] = useState(false);
@@ -151,7 +155,7 @@ export default function EditorPage() {
             className="relative w-px bg-line outline-offset-0 transition-colors hover:bg-accent aria-[orientation=horizontal]:h-px aria-[orientation=horizontal]:w-auto"
           />
           <Panel id="diagram" minSize="30%">
-            <main className="flex h-full flex-col" style={{ background: themes[theme].background }}>
+            <main className="flex h-full flex-col bg-page transition-colors duration-300">
               <Header saveStatus={saveStatus} />
               <div className="min-h-0 flex-1">
                 <Canvas />

@@ -2,13 +2,21 @@ import type { Diagnostic, GraphModel } from '@flowforge/core';
 import { checkReadability, layoutModel, type ELK, type LayoutResult } from '@flowforge/layout';
 import { parse } from '@flowforge/parser';
 import { recognizeServicesTransform } from '@flowforge/providers';
-import { renderSvg, type ThemeId } from '@flowforge/renderer';
+import {
+  glyphBadge,
+  glyphFor,
+  renderSvg,
+  themes,
+  type Theme,
+  type ThemeId,
+} from '@flowforge/renderer';
 import {
   applySuggestion,
   namingTransform,
   runTransform,
   type Suggestion,
 } from '@flowforge/transforms';
+import { iconColour } from '../trace';
 import { EMPTY_DECISIONS, suggestionKey, type Decisions } from '../decisions';
 
 export interface PipelineResult {
@@ -20,6 +28,14 @@ export interface PipelineResult {
   diagnostics: Diagnostic[];
   /** Open suggestions: not yet accepted for that node and not ignored. */
   suggestions?: Suggestion[];
+}
+
+export interface PipelineOptions {
+  theme: ThemeId;
+  decisions?: Decisions;
+  title?: string;
+  /** Draw an icon for the kind of each recognised node. */
+  icons?: boolean;
 }
 
 /**
@@ -49,9 +65,7 @@ export class Pipeline {
   /** Resolves with `undefined` when a newer run has started meanwhile. */
   async run(
     source: string,
-    theme: ThemeId,
-    decisions: Decisions = EMPTY_DECISIONS,
-    title = 'Diagram',
+    { theme, decisions = EMPTY_DECISIONS, title = 'Diagram', icons = false }: PipelineOptions,
   ): Promise<PipelineResult | undefined> {
     const seq = ++this.seq;
     try {
@@ -80,7 +94,7 @@ export class Pipeline {
         // A rule that no longer fits leaves the labels alone and says why.
         if (named.ok) model = named.model;
       }
-      const result = await this.layout(seq, model, theme, title, diagnostics);
+      const result = await this.layout(seq, model, { theme, title, icons }, diagnostics);
       return result && { ...result, baseModel, suggestions };
     } catch (error) {
       if (seq !== this.seq) return undefined;
@@ -91,16 +105,20 @@ export class Pipeline {
   private async layout(
     seq: number,
     model: GraphModel,
-    theme: ThemeId,
-    title: string,
+    { theme, title, icons }: { theme: ThemeId; title: string; icons: boolean },
     earlier: Diagnostic[],
   ): Promise<PipelineResult | undefined> {
     try {
-      const { layout, diagnostics } = await layoutModel(model, { elk: await this.loadElk() });
+      const drawn = icons ? iconsFor(model, themes[theme]) : {};
+      const { layout, diagnostics } = await layoutModel(model, {
+        elk: await this.loadElk(),
+        iconNodeIds: new Set(Object.keys(drawn)),
+        iconSize: 30,
+      });
       if (seq !== this.seq) return undefined;
       return {
         model,
-        svg: renderSvg(model, layout, { theme, title }),
+        svg: renderSvg(model, layout, { theme, title, icons: drawn }),
         layout,
         diagnostics: [...earlier, ...diagnostics, ...checkReadability(model, layout)],
       };
@@ -115,6 +133,15 @@ export class Pipeline {
     this.seq++;
   }
 }
+
+/** A generic drawing for every node. Official vendor icons are never bundled (ADR-0007). */
+const iconsFor = (model: GraphModel, theme: Theme): Record<string, string> =>
+  Object.fromEntries(
+    model.nodes.map((node) => [
+      node.id,
+      glyphBadge(glyphFor(node), iconColour(model, node, theme)),
+    ]),
+  );
 
 function failure(code: string, error: unknown): Diagnostic {
   const reason = error instanceof Error ? error.message : String(error);

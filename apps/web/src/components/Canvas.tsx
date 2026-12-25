@@ -1,6 +1,6 @@
 'use client';
 
-import { Maximize, Minus, Plus } from 'lucide-react';
+import { CornersOut, FolderOpen, Minus, Plus } from '@phosphor-icons/react';
 import { pickFile } from '../actions';
 import { EXAMPLES } from '../examples';
 import { IconButton } from '../ui/IconButton';
@@ -14,19 +14,21 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react';
-import { themes } from '@flowforge/renderer';
+import { themes, type Tone } from '@flowforge/renderer';
 import { planFlow, type PlaybackState } from '@flowforge/simulator';
 import { FlowBar } from '../flow/FlowBar';
 import { FlowOverlay } from '../flow/overlay';
 import { usePlayback, useReducedMotion } from '../flow/usePlayback';
 import { sanitizeSvg } from '../sanitize';
 import { useEditor } from '../store';
+import { Glyph } from '../ui/Glyph';
+import { showTrace, TONE_NAMES, tonesIn, traceNode, traceTone } from '../trace';
 import { Minimap } from './Minimap';
 
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 4;
 /** Space the floating controls need, so a fitted diagram never starts underneath them. */
-const MARGIN = { x: 40, top: 16, bottom: 116 };
+const MARGIN = { x: 40, top: 44, bottom: 116 };
 /** Width covered by the inspector card, including its margins. */
 const INSPECTOR = 332;
 const NARROW = 768;
@@ -157,7 +159,12 @@ export function Canvas() {
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
-    if (!d) return;
+    if (!d) {
+      if (e.pointerType !== 'mouse') return;
+      const over = (e.target as Element).closest('[data-node-id]');
+      setHovered(over?.getAttribute('data-node-id') ?? undefined);
+      return;
+    }
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
@@ -229,6 +236,25 @@ export function Canvas() {
     return () => window.removeEventListener('keydown', onKey);
   }, [select]);
 
+  // Point at a node to see what it touches, or at a kind to see where it is used. Playback has
+  // its own highlighting, so tracing waits until that is reset.
+  const [hovered, setHovered] = useState<string>();
+  const [hoveredTone, setHoveredTone] = useState<Tone>();
+  const [pinnedTone, setPinnedTone] = useState<Tone>();
+  const tones = useMemo(() => (model ? tonesIn(model) : []), [model]);
+  const idle = playback.state.stage < 0;
+  useEffect(() => {
+    const root = diagram.current?.querySelector('svg');
+    if (!root || !model) return;
+    const wanted = hoveredTone ?? pinnedTone;
+    const tone = wanted && tones.includes(wanted) ? wanted : undefined;
+    const node = hovered && model.nodes.some((n) => n.id === hovered) ? hovered : undefined;
+    showTrace(
+      root,
+      !idle ? undefined : node ? traceNode(model, node) : tone ? traceTone(model, tone) : undefined,
+    );
+  }, [safeSvg, model, idle, hovered, hoveredTone, pinnedTone, tones]);
+
   const blank = source.trim() === '';
   const colours = themes[theme];
   const selected = selectedId ? layout?.nodes[selectedId] : undefined;
@@ -239,7 +265,12 @@ export function Canvas() {
         ref={viewport}
         role="img"
         aria-label="Diagram canvas. Drag to pan, scroll to zoom, click a node to inspect it."
-        className="h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
+        className="h-full w-full canvas-dots cursor-grab touch-none select-none active:cursor-grabbing"
+        style={{
+          backgroundPosition: `${view.x}px ${view.y}px`,
+          backgroundSize: `${24 * view.zoom}px ${24 * view.zoom}px`,
+        }}
+        onPointerLeave={() => setHovered(undefined)}
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -252,7 +283,8 @@ export function Canvas() {
           >
             <div
               ref={diagram}
-              className="[&_[data-node-id]]:cursor-pointer"
+              // The page shows through: the diagram's own background is for exported files.
+              className="[&>svg>rect]:hidden [&_[data-node-id]]:cursor-pointer"
               // Renderer output, escaped by construction and sanitised again (src/sanitize.ts).
               dangerouslySetInnerHTML={html}
             />
@@ -277,16 +309,16 @@ export function Canvas() {
       {blank && (
         <div className="absolute inset-0 grid place-items-center overflow-auto p-8">
           <div className="max-w-md">
-            <h2 className="text-balance font-serif text-2xl font-medium tracking-[-0.015em]">
+            <h2 className="text-balance font-serif text-[34px] font-medium leading-[1.1] tracking-[-0.025em]">
               Start with a few words of Mermaid
             </h2>
-            <p className="mt-2 text-pretty text-[15px] text-muted">
+            <p className="mt-4 text-pretty text-[15px] text-muted">
               Type <code className="font-mono text-[13px] text-ink">flowchart LR</code> in the
               source panel, drop a file anywhere on this page, or begin from an example.
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
               <button type="button" className="button button-primary" onClick={pickFile}>
-                Open a file
+                <FolderOpen aria-hidden weight="duotone" className="size-4" /> Open a file
               </button>
               {EXAMPLES.map((x) => (
                 <button
@@ -295,11 +327,38 @@ export function Canvas() {
                   className="button"
                   onClick={() => openSource(x.name, x.source)}
                 >
-                  {x.name}
+                  <Glyph name={x.glyph} /> {x.name}
                 </button>
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {svg && 'tones' in colours && tones.length > 1 && (
+        <div
+          role="group"
+          aria-label="Highlight by kind"
+          className="absolute left-4 top-1 hidden flex-wrap gap-1 rounded-full bg-page md:flex"
+        >
+          {tones.map((tone) => (
+            <button
+              key={tone}
+              type="button"
+              aria-pressed={pinnedTone === tone}
+              onClick={() => setPinnedTone(pinnedTone === tone ? undefined : tone)}
+              onPointerEnter={(e) => e.pointerType === 'mouse' && setHoveredTone(tone)}
+              onPointerLeave={() => setHoveredTone(undefined)}
+              className="flex h-7 items-center gap-2 rounded-full px-2.5 text-xs text-muted hover:bg-hover hover:text-ink aria-pressed:bg-hover aria-pressed:text-ink"
+            >
+              <span
+                aria-hidden
+                className="size-2 rounded-full"
+                style={{ background: colours.tones[tone] }}
+              />
+              {TONE_NAMES[tone]}
+            </button>
+          ))}
         </div>
       )}
 
@@ -344,7 +403,7 @@ export function Canvas() {
             fit(false);
           }}
         >
-          <Maximize aria-hidden className="!size-3.5" />
+          <CornersOut aria-hidden />
         </IconButton>
       </div>
     </div>

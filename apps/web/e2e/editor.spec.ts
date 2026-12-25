@@ -169,3 +169,28 @@ test.describe('suggestions and undo', () => {
     await expect(inspector(page)).toContainText('Your choice');
   });
 });
+
+test('pointing at a node traces what it touches', async ({ page }) => {
+  await canvas(page).locator('[data-node-id="kv"]').hover();
+  const lit = canvas(page).locator('[data-node-id][data-lit]');
+  await expect(lit).toHaveCount(2);
+  await page.getByLabel('Diagram title').hover();
+  await expect(canvas(page).locator('[data-tracing]')).toHaveCount(0);
+});
+
+test('a kind can be highlighted from the keyboard, and icons switched off', async ({ page }) => {
+  const data = page
+    .getByRole('group', { name: 'Highlight by kind' })
+    .getByRole('button', { name: 'Data' });
+  await data.focus();
+  await page.keyboard.press('Enter');
+  await expect(data).toHaveAttribute('aria-pressed', 'true');
+  await expect(canvas(page).locator('[data-node-id][data-lit]')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(canvas(page).locator('[data-tracing]')).toHaveCount(0);
+
+  await expect(canvas(page).locator('image').first()).toBeAttached();
+  await page.getByRole('button', { name: 'Theme' }).click();
+  await page.getByRole('switch', { name: /Icons/ }).click();
+  await expect(canvas(page).locator('image')).toHaveCount(0);
+});
