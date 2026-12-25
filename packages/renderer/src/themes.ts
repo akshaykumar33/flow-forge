@@ -1,3 +1,5 @@
+import type { Tone } from './categories.js';
+
 /** Every colour the renderer paints. Themes are plain data so users can supply their own. */
 export interface Theme {
   id: string;
@@ -16,6 +18,8 @@ export interface Theme {
   /** Outline for selected or highlighted elements, used by interactive renderers. */
   accent: string;
   strokeWidth: number;
+  /** Outline colour by kind of node. Without it every node uses `nodeStroke`. */
+  tones?: Readonly<Record<Tone, string>>;
 }
 
 /**
@@ -24,15 +28,117 @@ export interface Theme {
  */
 const FONT_STACK = "'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif";
 
-/** Inter where installed (the web editor ships it), otherwise the platform's interface font. */
-const INTER_STACK =
-  "'Inter Variable', Inter, -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif";
+/** The web editor ships the first face of each stack; elsewhere the next installed one is used. */
+const SANS_STACK =
+  "'Instrument Sans Variable', 'Instrument Sans', -apple-system, 'Segoe UI', system-ui, sans-serif";
+const SERIF_STACK =
+  "'Source Serif 4 Variable', 'Source Serif 4', 'Iowan Old Style', Georgia, 'Times New Roman', serif";
 
 export const themes = {
+  clay: {
+    id: 'clay',
+    name: 'Clay',
+    fontFamily: SERIF_STACK,
+    background: '#faf9f5',
+    nodeFill: '#ffffff',
+    nodeStroke: '#87857b',
+    nodeText: '#141413',
+    groupFill: '#f0eee6',
+    groupStroke: '#dedbd0',
+    groupTitle: '#65635b',
+    edge: '#87857b',
+    edgeLabelFill: '#faf9f5',
+    edgeLabelText: '#65635b',
+    accent: '#cc6b49',
+    strokeWidth: 1.25,
+    tones: {
+      compute: '#c4603d',
+      data: '#4a7aa9',
+      messaging: '#647846',
+      network: '#99691a',
+      security: '#885d92',
+      people: '#77756c',
+    },
+  },
+  ember: {
+    id: 'ember',
+    name: 'Ember',
+    fontFamily: SERIF_STACK,
+    background: '#1f1e1d',
+    nodeFill: '#2a2927',
+    nodeStroke: '#8a877d',
+    nodeText: '#f5f4ef',
+    groupFill: '#272624',
+    groupStroke: '#3d3b37',
+    groupTitle: '#b8b5ab',
+    edge: '#8f8c82',
+    edgeLabelFill: '#1f1e1d',
+    edgeLabelText: '#b8b5ab',
+    accent: '#e08a6a',
+    strokeWidth: 1.25,
+    tones: {
+      compute: '#e08a6a',
+      data: '#8ab4dc',
+      messaging: '#a9bf80',
+      network: '#dbb062',
+      security: '#c49ad0',
+      people: '#a8a59b',
+    },
+  },
+  meadow: {
+    id: 'meadow',
+    name: 'Meadow',
+    fontFamily: SERIF_STACK,
+    background: '#f5f7f0',
+    nodeFill: '#ffffff',
+    nodeStroke: '#76836f',
+    nodeText: '#1b2a20',
+    groupFill: '#e8eee0',
+    groupStroke: '#cdd8c3',
+    groupTitle: '#52614c',
+    edge: '#76836f',
+    edgeLabelFill: '#f5f7f0',
+    edgeLabelText: '#52614c',
+    accent: '#3f7a52',
+    strokeWidth: 1.25,
+    tones: {
+      compute: '#3f7a52',
+      data: '#3d7893',
+      messaging: '#7a7426',
+      network: '#a0621f',
+      security: '#8a5a83',
+      people: '#6d7768',
+    },
+  },
+  dusk: {
+    id: 'dusk',
+    name: 'Dusk',
+    fontFamily: SANS_STACK,
+    background: '#1d1a2b',
+    nodeFill: '#29253b',
+    nodeStroke: '#8681a3',
+    nodeText: '#f3effa',
+    groupFill: '#242036',
+    groupStroke: '#3d3758',
+    groupTitle: '#b8b1ce',
+    edge: '#8d87a8',
+    edgeLabelFill: '#1d1a2b',
+    edgeLabelText: '#b8b1ce',
+    accent: '#ff9d7a',
+    strokeWidth: 1.25,
+    tones: {
+      compute: '#ff9d7a',
+      data: '#8cb8ff',
+      messaging: '#8ed6b0',
+      network: '#f2c46d',
+      security: '#d9a0e8',
+      people: '#aaa4bf',
+    },
+  },
   paper: {
     id: 'paper',
     name: 'Paper',
-    fontFamily: INTER_STACK,
+    fontFamily: SANS_STACK,
     background: '#ffffff',
     nodeFill: '#ffffff',
     nodeStroke: '#86868b',
@@ -49,7 +155,7 @@ export const themes = {
   ink: {
     id: 'ink',
     name: 'Ink',
-    fontFamily: INTER_STACK,
+    fontFamily: SANS_STACK,
     background: '#111113',
     nodeFill: '#1a1a1d',
     nodeStroke: '#737378',
