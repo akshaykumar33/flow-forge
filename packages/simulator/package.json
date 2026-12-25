@@ -1,6 +1,6 @@
 {
   "name": "@flowforge/simulator",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Flow order and playback state over the FlowForge graph model.",
   "license": "MIT",
   "type": "module",

@@ -6,42 +6,57 @@ All notable changes to FlowForge are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+Third preview: a web editor that plays your diagrams. No breaking changes to the CLI or packages.
+Packages are not yet published to npm; build from source, then run
+`pnpm --filter @flowforge/web dev` to open the editor.
+
 ### Added
 
-- Six diagram themes: `clay`, `ember`, `meadow`, `dusk`, `paper` and `ink`. The first four colour
-  nodes by kind. Clay and Ember are the web editor's light and dark defaults.
-- Official Azure, AWS and Google Cloud icons and about 150 brand logos in the web editor, shown
-  when a diagram names the product (ADR-0011).
-- Icons for every node in the web editor, chosen by service, wording or shape, with a switch to
-  turn them off. Point at a node to trace its connections, or use the legend to find one kind.
-- Command menu in the web editor (Ctrl/Cmd+K or `/`): find a node, open, export, switch theme.
-- Diagram titles, used to name exported files; Mermaid syntax colours; errors underlined in the
-  source; a scrubber for flow playback; layouts for small screens.
-- Flow playback in the web editor: glowing connections and moving packets follow the arrows stage
-  by stage, with play, pause, step, reset, speed and "from this node". It respects reduced motion
-  and never affects exports.
+- **Web editor** (`apps/web`): type Mermaid and see the diagram as you type. It is a static site,
+  so diagrams never leave your browser (ADR-0008, ADR-0010).
+  - Open Mermaid, Markdown and FlowForge JSON files, by button or by dropping them on the page.
+  - Command menu (Ctrl/Cmd+K or `/`) to find a node, open, export or switch theme.
+  - Outline, a details panel for the selected node, a minimap, and layouts for small screens.
+  - Errors underlined in the source, undo and redo, and automatic saving in the browser.
+  - Naming rules with a before and after preview, and suggested services to accept or ignore.
+  - Export to PNG, SVG, Mermaid and JSON. Files are named after the diagram's title.
+- **Flow playback**: connections glow and packets move along the arrows, stage by stage, with play,
+  pause, step, scrub, speed and "play from here". It shows the order of connections, not real
+  timing, respects reduced motion and never affects exports (ADR-0009).
+- **Official icons and logos** in the web editor for Azure, AWS and Google Cloud services and about
+  150 brands, shown only when a diagram names the product. Other nodes get a generic drawing. The
+  files are not part of the `@flowforge` packages (ADR-0011).
+- **Tracing**: point at a node to see what it connects to, or pick a kind of node in the legend.
+- Six diagram themes, also in the CLI: `clay`, `ember`, `meadow`, `dusk`, `paper` and `ink`. The
+  first four colour nodes by kind. In the CLI, tag the services first:
+  `transform a.mmd --recognize --format json -o a.json`, then `render a.json --theme clay`.
 - `@flowforge/simulator`: `planFlow` orders a diagram's connections, plus the playback state
-  machine (ADR-0009).
-- Web editor: open Mermaid, Markdown and FlowForge JSON files (button or drag and drop), rename
-  labels from a naming rule with a before/after preview, find nodes with `/`, a minimap for large
-  diagrams, PNG export, and automatic saving in the browser. Opening a document can be undone.
-- Web editor: accept or ignore suggested services in the inspector, with undo and redo (buttons
-  and Ctrl/Cmd+Z). Decisions are kept by node id and survive source edits.
-- Web editor (`apps/web`, ADR-0008): live preview, problems list, outline, inspector, pan and
-  zoom, themes, and SVG, Mermaid and JSON export. Static and client-only.
+  machine.
+- `@flowforge/renderer`: generic icons (`glyphFor`, `glyphBadge`) and optional `tones` in themes.
+- `@flowforge/layout` accepts an `elk` instance, so browsers can run ELK in a real worker. The
+  built-in engine now loads only when used.
 
-### Changed
+### Fixed
 
-- Icon and label are now sized and centred together, so they stay inside circles and diamonds.
-- Redesigned the web editor (ADR-0010): one resizable sidebar, an inspector that appears on
-  selection, a floating player, and an interface that follows the diagram's theme.
-- `@flowforge/layout` accepts an `elk` instance, so browsers can run ELK in a real worker; the
-  built-in engine now loads lazily.
+- Icons no longer spill out of circles, diamonds and other shapes. Diagrams made with
+  `--icon-pack` place icon and label slightly differently as a result. Diagrams without icons are
+  unchanged.
 
 ### Security
 
 - Updated Next.js, DOMPurify, Vite, es-toolkit, cross-spawn and other dependencies to releases
   without known advisories.
+
+### Known limitations
+
+- The editor is tested in Chromium only, not yet in Firefox, Safari or with a screen reader.
+- Pinch to zoom is not supported on touch screens.
+- Product logos are trademarks of their owners. Review each provider's terms before hosting the
+  editor publicly.
+- SVG exports name their fonts but do not embed them. PNG exports from the editor do.
+- Flowcharts only. Playback cannot be exported yet.
 
 ## [0.2.0] - 2026-10-31
 
@@ -101,5 +116,6 @@ First preview. Packages are not yet published to npm; build from source.
 - PNG export and the remaining themes from the roadmap are not available yet.
 - Layout uses `elkjs`, licensed EPL-2.0 or GPL-3.0-or-later (see ADR-0006).
 
+[0.3.0]: https://github.com/akshaykumar33/flow-forge/releases/tag/v0.3.0
 [0.2.0]: https://github.com/akshaykumar33/flow-forge/releases/tag/v0.2.0
 [0.1.0]: https://github.com/akshaykumar33/flow-forge/releases/tag/v0.1.0
