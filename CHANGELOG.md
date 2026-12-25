@@ -10,6 +10,8 @@ All notable changes to FlowForge are recorded here. The format follows
 
 - Six diagram themes: `clay`, `ember`, `meadow`, `dusk`, `paper` and `ink`. The first four colour
   nodes by kind. Clay and Ember are the web editor's light and dark defaults.
+- Official Azure, AWS and Google Cloud icons and about 150 brand logos in the web editor, shown
+  when a diagram names the product (ADR-0011).
 - Icons for every node in the web editor, chosen by service, wording or shape, with a switch to
   turn them off. Point at a node to trace its connections, or use the legend to find one kind.
 - Command menu in the web editor (Ctrl/Cmd+K or `/`): find a node, open, export, switch theme.

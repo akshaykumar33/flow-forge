@@ -2,21 +2,16 @@ import type { Diagnostic, GraphModel } from '@flowforge/core';
 import { checkReadability, layoutModel, type ELK, type LayoutResult } from '@flowforge/layout';
 import { parse } from '@flowforge/parser';
 import { recognizeServicesTransform } from '@flowforge/providers';
-import {
-  glyphBadge,
-  glyphFor,
-  renderSvg,
-  themes,
-  type Theme,
-  type ThemeId,
-} from '@flowforge/renderer';
+import { glyphBadge, glyphFor, renderSvg, themes, type ThemeId } from '@flowforge/renderer';
 import {
   applySuggestion,
   namingTransform,
   runTransform,
   type Suggestion,
 } from '@flowforge/transforms';
+import { logoBadge, LogoLibrary } from '../logos';
 import { iconColour } from '../trace';
+import { appearanceOf } from '../ui/appearance';
 import { EMPTY_DECISIONS, suggestionKey, type Decisions } from '../decisions';
 
 export interface PipelineResult {
@@ -25,6 +20,8 @@ export interface PipelineResult {
   baseModel?: GraphModel;
   layout?: LayoutResult;
   svg?: string;
+  /** Logo file per node, for the nodes that show an official logo. */
+  logos?: Record<string, string>;
   diagnostics: Diagnostic[];
   /** Open suggestions: not yet accepted for that node and not ignored. */
   suggestions?: Suggestion[];
@@ -34,7 +31,7 @@ export interface PipelineOptions {
   theme: ThemeId;
   decisions?: Decisions;
   title?: string;
-  /** Draw an icon for the kind of each recognised node. */
+  /** Draw an official logo, or else a generic icon, on every node. */
   icons?: boolean;
 }
 
@@ -46,6 +43,7 @@ export interface PipelineOptions {
  */
 export class Pipeline {
   private elk: Promise<ELK> | undefined;
+  private readonly library = new LogoLibrary();
   private seq = 0;
 
   private loadElk(): Promise<ELK> {
@@ -109,7 +107,9 @@ export class Pipeline {
     earlier: Diagnostic[],
   ): Promise<PipelineResult | undefined> {
     try {
-      const drawn = icons ? iconsFor(model, themes[theme]) : {};
+      const logos = icons ? await this.library.forModel(model) : new Map<string, never>();
+      if (seq !== this.seq) return undefined;
+      const drawn = icons ? iconsFor(model, theme, logos) : {};
       const { layout, diagnostics } = await layoutModel(model, {
         elk: await this.loadElk(),
         iconNodeIds: new Set(Object.keys(drawn)),
@@ -120,6 +120,7 @@ export class Pipeline {
         model,
         svg: renderSvg(model, layout, { theme, title, icons: drawn }),
         layout,
+        logos: Object.fromEntries([...logos].map(([id, { file }]) => [id, file])),
         diagnostics: [...earlier, ...diagnostics, ...checkReadability(model, layout)],
       };
     } catch (error) {
@@ -134,14 +135,25 @@ export class Pipeline {
   }
 }
 
-/** A generic drawing for every node. Official vendor icons are never bundled (ADR-0007). */
-const iconsFor = (model: GraphModel, theme: Theme): Record<string, string> =>
-  Object.fromEntries(
-    model.nodes.map((node) => [
-      node.id,
-      glyphBadge(glyphFor(node), iconColour(model, node, theme)),
-    ]),
+/** The product's own logo where the diagram names one, and a generic drawing everywhere else. */
+function iconsFor(
+  model: GraphModel,
+  theme: ThemeId,
+  logos: ReadonlyMap<string, { file: string; svg: string }>,
+): Record<string, string> {
+  const dark = appearanceOf(theme) === 'dark';
+  return Object.fromEntries(
+    model.nodes.map((node) => {
+      const logo = logos.get(node.id);
+      return [
+        node.id,
+        logo
+          ? logoBadge(logo.svg, logo.file, dark)
+          : glyphBadge(glyphFor(node), iconColour(model, node, themes[theme])),
+      ];
+    }),
   );
+}
 
 function failure(code: string, error: unknown): Diagnostic {
   const reason = error instanceof Error ? error.message : String(error);

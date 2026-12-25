@@ -1,6 +1,6 @@
 # ADR-0007: do not bundle official cloud icons; load the user's own icon packs
 
-Status: accepted, 2026-10-25.
+Status: accepted, 2026-10-25. Points 1 and 4 replaced for the web editor by ADR-0011.
 
 ## Context
 

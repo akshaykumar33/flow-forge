@@ -1,7 +1,9 @@
 import type { GraphModel } from '@flowforge/core';
 import { glyphFor, GLYPHS, themes, type GlyphName } from '@flowforge/renderer';
+import { logoUrl } from '../logos';
 import { useEditor } from '../store';
 import { iconColour } from '../trace';
+import { appearanceOf } from './appearance';
 
 /** A diagram icon, for use in the interface. Takes the text colour. */
 export function Glyph({ name, className }: { name: GlyphName; className?: string }) {
@@ -23,7 +25,19 @@ export function Glyph({ name, className }: { name: GlyphName; className?: string
 export function NodeGlyph({ node }: { node: GraphModel['nodes'][number] }) {
   const theme = useEditor((s) => s.theme);
   const model = useEditor((s) => s.model);
+  const logo = useEditor((s) => s.logos[node.id]);
   if (!model) return null;
+  if (logo) {
+    // Dark logos get the same white tile as on the canvas.
+    const tile = appearanceOf(theme) === 'dark' && logo.startsWith('brands/');
+    return (
+      <img
+        src={logoUrl(logo)}
+        alt=""
+        className={`size-4 shrink-0 object-contain ${tile ? 'rounded-[3px] bg-white p-px' : ''}`}
+      />
+    );
+  }
   return (
     <span className="contents" style={{ color: iconColour(model, node, themes[theme]) }}>
       <Glyph name={glyphFor(node)} />

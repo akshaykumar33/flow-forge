@@ -194,3 +194,32 @@ test('a kind can be highlighted from the keyboard, and icons switched off', asyn
   await page.getByRole('switch', { name: /Icons/ }).click();
   await expect(canvas(page).locator('image')).toHaveCount(0);
 });
+
+test('named products show their official logo, fetched one by one', async ({ page }) => {
+  const picture = (id: string) =>
+    canvas(page)
+      .locator(`[data-node-id="${id}"] image`)
+      .evaluate((el) => atob(el.getAttribute('href')!.split(',')[1]!));
+  // The generic drawings are tinted tiles; the official icon is not.
+  expect(await picture('sql')).not.toContain('fill-opacity="0.12"');
+  expect(await picture('user')).toContain('fill-opacity="0.12"');
+  // Of well over a thousand files, only the six products in this diagram are requested.
+  const fetched = await page.evaluate(() =>
+    performance
+      .getEntriesByType('resource')
+      .map((r) => r.name)
+      .filter((name) => /logos\/.*\.svg$/.test(name)),
+  );
+  expect(new Set(fetched).size).toBe(6);
+  await tab(page, 'Outline').click();
+  const icon = page.getByRole('button', { name: 'Azure SQL Database' }).locator('img');
+  await expect(icon).toHaveJSProperty('complete', true);
+  expect(await icon.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+});
+
+test('without the logo files, nodes fall back to drawings', async ({ page }) => {
+  await page.route('**/vendor/logos/**', (route) => route.abort());
+  await page.reload();
+  await expect(canvas(page).locator('[data-node-id="sql"] image')).toBeAttached();
+  await expect(page.getByRole('region', { name: 'Problems' })).toBeEmpty();
+});
