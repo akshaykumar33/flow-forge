@@ -1,4 +1,4 @@
-import type { GraphNode } from '@flowforge/core';
+import type { GraphNode, NodeShape } from '@flowforge/core';
 import { GLYPHS, type GlyphName } from './glyphs.js';
 
 /** What each recognised service does, drawn generically. Never a vendor's logo (ADR-0007). */
@@ -85,7 +85,10 @@ const BY_WORD: readonly (readonly [GlyphName, string])[] = [
   ['storefront', 'shop|store|storefront|catalog|catalogue|marketplace|merchant'],
   ['truck', 'shipping|shipment|delivery|courier|fulfilment|fulfillment'],
   ['timer', 'cache|redis|memcached|ttl'],
-  ['database', 'database|db|sql|postgres|postgresql|mysql|sqlite|mongodb|mongo|oracle|datastore'],
+  [
+    'database',
+    'database|db|sql|postgres|postgresql|mysql|sqlite|mongodb|mongo|oracle|datastore|data store',
+  ],
   ['tray', 'queue|broker|rabbitmq|kafka|topic|event bus|bus|worker queue'],
   ['webhooks-logo', 'webhook|webhooks|callback'],
   ['arrows-split', 'load balancer|balancer|proxy|nginx|router|routing|ingress'],
@@ -181,6 +184,30 @@ export function glyphForLabel(label: string): GlyphName | undefined {
   return undefined;
 }
 
+const BY_SHAPE: Partial<Record<NodeShape, GlyphName>> = {
+  diamond: 'question',
+  cylinder: 'database',
+  'lined-cylinder': 'hard-drives',
+  'horizontal-cylinder': 'hard-drives',
+  'data-store': 'database',
+  'stored-data': 'database',
+  'internal-storage': 'hard-drives',
+  bucket: 'archive',
+  document: 'file-text',
+  'lined-document': 'file-text',
+  'tagged-document': 'file-text',
+  documents: 'files',
+  processes: 'files',
+  cloud: 'cloud',
+  person: 'user',
+  browser: 'browser',
+  console: 'terminal-window',
+  folder: 'archive',
+  display: 'desktop-tower',
+  delay: 'timer',
+  bang: 'warning',
+};
+
 /** A fitting icon for any node: by service, then by its words, its category, and its shape. */
 export function glyphFor(node: Pick<GraphNode, 'label' | 'shape' | 'inferences'>): GlyphName {
   const inferred = (key: string) => node.inferences.find((i) => i.key === key)?.value;
@@ -189,7 +216,8 @@ export function glyphFor(node: Pick<GraphNode, 'label' | 'shape' | 'inferences'>
     // A renamed node keeps the picture its real name earned.
     glyphForLabel(inferred('original-label') ?? node.label) ??
     own(BY_CATEGORY, inferred('category')) ??
-    (node.shape === 'diamond' ? 'question' : node.shape === 'cylinder' ? 'database' : 'cube')
+    BY_SHAPE[node.shape] ??
+    'cube'
   );
 }
 

@@ -1,5 +1,5 @@
 import type { ArrowHead, GraphEdge, GraphModel, GraphNode } from '@flowforge/core';
-import { lineHeight, type LayoutResult, type TextStyle } from '@flowforge/layout';
+import { contentOffset, lineHeight, type LayoutResult, type TextStyle } from '@flowforge/layout';
 import { toneOf } from './categories.js';
 import { color, escapeXml, num } from './escape.js';
 import { shapeMarkup } from './shapes.js';
@@ -121,24 +121,38 @@ export function renderSvg(
     const stroke = (tone && theme.tones?.[tone]) ?? theme.nodeStroke;
     return {
       fill: `fill="${theme.nodeFill}"`,
+      solid: `fill="${stroke}"`,
       stroke: `stroke="${stroke}" stroke-width="${num(theme.strokeWidth)}"`,
     };
   };
   out.push('<g class="ff-nodes">');
   for (const node of model.nodes) {
     const box = layout.nodes[node.id]!;
+    const offset = contentOffset(node.shape, box.height);
     const icon = box.icon ? options.icons?.[node.id] : undefined;
     // With an icon, the label sits right below it: layout centred the two as one block.
     const textCy =
       icon && box.icon
         ? box.icon.y + box.icon.height + 6 + (box.lines.length * lineHeight(nodeFont)) / 2
-        : box.y + box.height / 2;
+        : box.y + box.height / 2 + offset.y;
     out.push(
       `<g data-node-id="${escapeXml(node.id)}">`,
       `<title>${escapeXml(node.label)}</title>`,
       shapeMarkup(node.shape, box, paintFor(node)),
       ...(icon && box.icon ? [iconImage(icon, box.icon)].filter(Boolean) : []),
-      textBlock(box.lines, box.x + box.width / 2, textCy, nodeFont, theme.nodeText, 'middle', true),
+      ...(box.lines.length > 0
+        ? [
+            textBlock(
+              box.lines,
+              box.x + box.width / 2 + offset.x,
+              textCy,
+              nodeFont,
+              theme.nodeText,
+              'middle',
+              true,
+            ),
+          ]
+        : []),
       '</g>',
     );
   }

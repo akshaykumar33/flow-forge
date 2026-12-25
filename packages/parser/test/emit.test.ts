@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { serializeModel, type GraphModel } from '@flowforge/core';
-import { parse, toMermaid } from '../src/node.js';
+import { parse, SHAPE_NAMES, toMermaid } from '../src/node.js';
 
 const fixture = (name: string) =>
   readFileSync(new URL(`./fixtures/${name}.mmd`, import.meta.url), 'utf8');
@@ -33,8 +33,7 @@ function model(overrides: Partial<GraphModel>): GraphModel {
 }
 
 describe('toMermaid round trip', () => {
-  // kitchen-sink is excluded: it contains a shape the model cannot represent (tested below).
-  it.each(['basic', 'azure-architecture', 'html-labels', 'entity-codes'])(
+  it.each(['kitchen-sink', 'basic', 'azure-architecture', 'html-labels', 'entity-codes'])(
     '%s: parse → emit → parse gives the same model with no losses',
     async (name) => {
       const original = await parseOk(fixture(name));
@@ -44,6 +43,19 @@ describe('toMermaid round trip', () => {
       expect(serializeModel(reparsed)).toBe(serializeModel(original));
     },
   );
+
+  it('round-trips every shape, with awkward label text', async () => {
+    const label = 'it\'s: {x} "q" \\ <b> #35; & y\nz, w';
+    const nodes = Object.keys(SHAPE_NAMES).map((shape, i) => ({
+      id: `n${i}`,
+      label,
+      shape: shape as keyof typeof SHAPE_NAMES,
+      inferences: [],
+    }));
+    const { source, losses } = emitOk(model({ nodes }));
+    expect(losses).toEqual([]);
+    expect((await parseOk(source)).nodes).toEqual(nodes);
+  });
 
   it('is stable: emitting a re-parsed model gives identical text', async () => {
     const first = emitOk(await parseOk(fixture('azure-architecture'))).source;

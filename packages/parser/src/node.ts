@@ -6,6 +6,7 @@ export {
   type ParseOptions,
   type ParseResult,
 } from './parse.js';
+export { SHAPE_NAMES } from './shape-names.js';
 export { toMermaid, type EmitResult } from './emit.js';
 
 /**

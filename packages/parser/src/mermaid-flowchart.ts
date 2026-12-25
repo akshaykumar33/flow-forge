@@ -14,6 +14,7 @@ import type {
   NodeShape,
 } from '@flowforge/core';
 import { MODEL_VERSION } from '@flowforge/core';
+import { SHAPE_BY_NAME } from './shape-names.js';
 
 /** The subset of Mermaid's FlowDB we rely on, typed by observation of mermaid@12.2.0. */
 export interface MermaidFlowDb {
@@ -29,25 +30,6 @@ export interface MermaidFlowDb {
   getSubGraphs(): { id: string; title?: string; nodes: string[]; dir?: string }[];
   getDirection(): string | undefined;
 }
-
-const SHAPES: Record<string, NodeShape> = {
-  square: 'rectangle',
-  rect: 'rectangle',
-  round: 'rounded',
-  rounded: 'rounded',
-  stadium: 'stadium',
-  subroutine: 'subroutine',
-  cylinder: 'cylinder',
-  circle: 'circle',
-  doublecircle: 'double-circle',
-  odd: 'asymmetric',
-  diamond: 'diamond',
-  hexagon: 'hexagon',
-  lean_right: 'parallelogram',
-  lean_left: 'parallelogram-alt',
-  trapezoid: 'trapezoid',
-  inv_trapezoid: 'trapezoid-alt',
-};
 
 const ARROW_HEADS: Record<string, ArrowHead> = {
   point: 'arrow',
@@ -128,7 +110,7 @@ export function flowDbToModel(db: MermaidFlowDb): { model: GraphModel; diagnosti
 
 function toShape(vertex: { id: string; type?: string }, diagnostics: Diagnostic[]): NodeShape {
   if (vertex.type === undefined) return 'rectangle';
-  const shape = SHAPES[vertex.type];
+  const shape = SHAPE_BY_NAME.get(vertex.type);
   if (shape !== undefined) return shape;
   diagnostics.push({
     severity: 'warning',
