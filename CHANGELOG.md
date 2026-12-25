@@ -8,6 +8,9 @@ All notable changes to FlowForge are recorded here. The format follows
 
 ### Added
 
+- Web editor: open Mermaid, Markdown and FlowForge JSON files (button or drag and drop), rename
+  labels from a naming rule with a before/after preview, find nodes with `/`, a minimap for large
+  diagrams, PNG export, and automatic saving in the browser. Opening a document can be undone.
 - Web editor: accept or ignore suggested services in the inspector, with undo and redo (buttons
   and Ctrl/Cmd+Z). Decisions are kept by node id and survive source edits.
 - Web editor (`apps/web`, ADR-0008): live preview, problems list, outline, inspector, pan and

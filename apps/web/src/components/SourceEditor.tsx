@@ -1,7 +1,7 @@
 'use client';
 
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { useEffect, useRef } from 'react';
 import { useEditor } from '../store';
@@ -29,23 +29,25 @@ export function SourceEditor() {
   const view = useRef<EditorView | undefined>(undefined);
   const source = useEditor((s) => s.source);
   const setSource = useEditor((s) => s.setSource);
+  const extensions = useRef<Extension>([]);
 
   useEffect(() => {
+    extensions.current = [
+      lineNumbers(),
+      history(),
+      keymap.of([...defaultKeymap, ...historyKeymap]),
+      theme,
+      EditorView.lineWrapping,
+      EditorView.contentAttributes.of({ 'aria-label': 'Mermaid source' }),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) setSource(update.state.doc.toString());
+      }),
+    ];
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
         doc: useEditor.getState().source,
-        extensions: [
-          lineNumbers(),
-          history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
-          theme,
-          EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ 'aria-label': 'Mermaid source' }),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) setSource(update.state.doc.toString());
-          }),
-        ],
+        extensions: extensions.current,
       }),
     });
     view.current = editor;
@@ -64,12 +66,13 @@ export function SourceEditor() {
     };
   }, [setSource]);
 
-  // External changes (loading an example) replace the document; the editor's own typing does not
-  // loop back because the text is then already equal.
+  // External changes (opening a file, undoing that) replace the document; the editor's own typing
+  // does not loop back because the text is then already equal. Text undo starts afresh, so it
+  // never mixes two documents; the toolbar's undo brings the previous document back.
   useEffect(() => {
     const editor = view.current;
     if (editor && editor.state.doc.toString() !== source) {
-      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: source } });
+      editor.setState(EditorState.create({ doc: source, extensions: extensions.current }));
     }
   }, [source]);
 

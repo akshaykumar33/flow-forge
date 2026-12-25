@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { BottomPanel } from '../src/components/BottomPanel';
 import { Canvas } from '../src/components/Canvas';
 import { Inspector } from '../src/components/Inspector';
@@ -8,6 +8,7 @@ import { Outline } from '../src/components/Outline';
 import { Toolbar } from '../src/components/Toolbar';
 import { Pipeline } from '../src/pipeline/pipeline';
 import { useEditor } from '../src/store';
+import { useAutosave, useOpenFile } from '../src/useWorkspace';
 
 /** Waits this long after the last keystroke before re-parsing. */
 const DEBOUNCE_MS = 250;
@@ -18,13 +19,9 @@ export default function EditorPage() {
   const decisions = useEditor((s) => s.decisions);
   const pipeline = useRef<Pipeline | undefined>(undefined);
 
-  // Match the app's colour scheme on first load. Done after hydration, because the page is
-  // pre-rendered without a window and must hydrate with the same markup.
-  useEffect(() => {
-    if (window.matchMedia('(prefers-color-scheme: light)').matches) {
-      useEditor.getState().setTheme('enterprise-light');
-    }
-  }, []);
+  const saveStatus = useAutosave();
+  const openFile = useOpenFile();
+  const [dropping, setDropping] = useState(false);
 
   useEffect(() => {
     pipeline.current = new Pipeline();
@@ -58,15 +55,41 @@ export default function EditorPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
+
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
-      <Toolbar />
+    <div
+      className="relative flex h-screen flex-col overflow-hidden"
+      onDragOver={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+      }}
+      // Captured, so the source editor does not also paste the file's text.
+      onDropCapture={(e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setDropping(false);
+        const file = e.dataTransfer.files[0];
+        if (file) void openFile(file);
+      }}
+    >
+      <Toolbar saveStatus={saveStatus} onOpenFile={openFile} />
       <div className="flex min-h-0 flex-1">
         <Outline />
         <Canvas />
         <Inspector />
       </div>
       <BottomPanel />
+      {dropping && (
+        <div className="pointer-events-none absolute inset-2 z-10 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-ground/80 text-lg font-semibold">
+          Drop to open
+        </div>
+      )}
     </div>
   );
 }

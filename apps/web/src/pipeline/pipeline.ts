@@ -1,15 +1,22 @@
 import type { Diagnostic, GraphModel } from '@flowforge/core';
-import { checkReadability, layoutModel, type ELK } from '@flowforge/layout';
+import { checkReadability, layoutModel, type ELK, type LayoutResult } from '@flowforge/layout';
 import { parse } from '@flowforge/parser';
 import { recognizeServicesTransform } from '@flowforge/providers';
 import { renderSvg, type ThemeId } from '@flowforge/renderer';
-import { applySuggestion, runTransform, type Suggestion } from '@flowforge/transforms';
-import { suggestionKey, type Decisions } from '../store';
+import {
+  applySuggestion,
+  namingTransform,
+  runTransform,
+  type Suggestion,
+} from '@flowforge/transforms';
+import { EMPTY_DECISIONS, suggestionKey, type Decisions } from '../decisions';
 
 export interface PipelineResult {
   model?: GraphModel;
+  /** The model before the naming rule. */
+  baseModel?: GraphModel;
+  layout?: LayoutResult;
   svg?: string;
-  size?: { width: number; height: number };
   diagnostics: Diagnostic[];
   /** Open suggestions: not yet accepted for that node and not ignored. */
   suggestions?: Suggestion[];
@@ -43,7 +50,7 @@ export class Pipeline {
   async run(
     source: string,
     theme: ThemeId,
-    decisions: Decisions = { accepted: {}, ignored: [] },
+    decisions: Decisions = EMPTY_DECISIONS,
   ): Promise<PipelineResult | undefined> {
     const seq = ++this.seq;
     try {
@@ -64,8 +71,16 @@ export class Pipeline {
       const suggestions = (recognised.ok ? recognised.suggestions : []).filter(
         (s) => !(s.elementId in decisions.accepted) && !ignored.has(suggestionKey(s)),
       );
-      const result = await this.layout(seq, model, theme, parsed.diagnostics);
-      return result && { ...result, suggestions };
+      const baseModel = model;
+      const diagnostics = [...parsed.diagnostics];
+      if (decisions.naming) {
+        const named = runTransform(namingTransform, model, decisions.naming);
+        diagnostics.push(...named.diagnostics);
+        // A rule that no longer fits leaves the labels alone and says why.
+        if (named.ok) model = named.model;
+      }
+      const result = await this.layout(seq, model, theme, diagnostics);
+      return result && { ...result, baseModel, suggestions };
     } catch (error) {
       if (seq !== this.seq) return undefined;
       return { diagnostics: [failure('pipeline-failed', error)] };
@@ -84,7 +99,7 @@ export class Pipeline {
       return {
         model,
         svg: renderSvg(model, layout, { theme, title: 'Diagram preview' }),
-        size: { width: layout.width, height: layout.height },
+        layout,
         diagnostics: [...earlier, ...diagnostics, ...checkReadability(model, layout)],
       };
     } catch (error) {
