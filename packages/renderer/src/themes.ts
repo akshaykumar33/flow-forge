@@ -24,7 +24,45 @@ export interface Theme {
  */
 const FONT_STACK = "'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif";
 
+/** Inter where installed (the web editor ships it), otherwise the platform's interface font. */
+const INTER_STACK =
+  "'Inter Variable', Inter, -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif";
+
 export const themes = {
+  paper: {
+    id: 'paper',
+    name: 'Paper',
+    fontFamily: INTER_STACK,
+    background: '#ffffff',
+    nodeFill: '#ffffff',
+    nodeStroke: '#86868b',
+    nodeText: '#1d1d1f',
+    groupFill: '#f7f7f8',
+    groupStroke: '#e3e3e6',
+    groupTitle: '#6e6e73',
+    edge: '#86868b',
+    edgeLabelFill: '#ffffff',
+    edgeLabelText: '#6e6e73',
+    accent: '#2f49d1',
+    strokeWidth: 1,
+  },
+  ink: {
+    id: 'ink',
+    name: 'Ink',
+    fontFamily: INTER_STACK,
+    background: '#111113',
+    nodeFill: '#1a1a1d',
+    nodeStroke: '#737378',
+    nodeText: '#f5f5f7',
+    groupFill: '#17171a',
+    groupStroke: '#2c2c30',
+    groupTitle: '#a1a1a6',
+    edge: '#7c7c82',
+    edgeLabelFill: '#111113',
+    edgeLabelText: '#a1a1a6',
+    accent: '#8fa2ff',
+    strokeWidth: 1,
+  },
   'enterprise-light': {
     id: 'enterprise-light',
     name: 'Enterprise light',
