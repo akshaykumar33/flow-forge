@@ -34,7 +34,7 @@ export function Minimap({ layout, view, viewport, onCentre }: Props) {
   };
 
   return (
-    <div className="absolute right-3 top-3 rounded-md border border-line bg-panel/95 p-1.5">
+    <div className="floating absolute bottom-16 right-4 hidden rounded-xl p-2 md:block">
       <svg
         aria-hidden
         data-testid="minimap"
@@ -55,12 +55,20 @@ export function Minimap({ layout, view, viewport, onCentre }: Props) {
             y={b.y}
             width={b.width}
             height={b.height}
-            fill="var(--border)"
-            fillOpacity={0.4}
+            fill="var(--muted)"
+            fillOpacity={0.12}
           />
         ))}
         {Object.entries(layout.nodes).map(([id, b]) => (
-          <rect key={id} x={b.x} y={b.y} width={b.width} height={b.height} fill="var(--muted)" />
+          <rect
+            key={id}
+            x={b.x}
+            y={b.y}
+            width={b.width}
+            height={b.height}
+            fill="var(--muted)"
+            fillOpacity={0.6}
+          />
         ))}
         <rect
           x={left}

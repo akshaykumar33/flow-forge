@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { canvas, chooseTheme, command, exportAs, inspector, tab } from './helpers';
 
-const canvas = (page: Page) => page.getByRole('img', { name: /Diagram canvas/ });
 const nodes = (page: Page) => canvas(page).locator('[data-node-id]');
 
 async function editSource(page: Page, text: string) {
@@ -21,41 +21,45 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('renders the starter diagram with outline and no problems', async ({ page }) => {
+  await expect(page.getByRole('region', { name: 'Problems' })).toBeEmpty();
+  await tab(page, 'Outline').click();
   await expect(
     page.getByRole('navigation', { name: 'Diagram outline' }).getByRole('button'),
   ).toHaveCount(7);
-  await expect(page.getByRole('tab', { name: 'Problems (0)' })).toBeVisible();
 });
 
 test('clicking a node on the canvas shows it in the inspector', async ({ page }) => {
   await canvas(page).locator('[data-node-id="sql"]').click();
-  const inspector = page.getByRole('complementary', { name: 'Inspector' });
-  await expect(inspector).toContainText('Azure SQL Database');
-  await expect(inspector).toContainText('azure.sql-database');
+  await expect(inspector(page)).toContainText('Azure SQL Database');
+  await expect(inspector(page)).toContainText('Exact match');
+  await tab(page, 'Outline').click();
   await expect(
     page.getByRole('button', { name: 'Azure SQL Database', pressed: true }),
   ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(inspector(page)).toHaveCount(0);
 });
 
 test('the outline selects nodes from the keyboard', async ({ page }) => {
+  await tab(page, 'Outline').click();
   const item = page
     .getByRole('navigation', { name: 'Diagram outline' })
     .getByRole('button', { name: 'Key Vault' });
   await item.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('complementary', { name: 'Inspector' })).toContainText('kv');
+  await expect(inspector(page)).toContainText('kv');
 });
 
 test('invalid source reports a located problem and keeps the last good diagram', async ({
   page,
 }) => {
   await editSource(page, 'flowchart LR\n  A --> \n  B[[[\n');
-  await expect(page.getByRole('tab', { name: 'Problems (1)' })).toBeVisible();
+  const problems = page.getByRole('region', { name: 'Problems' });
+  await expect(problems).toContainText('Error, line 3');
+  await expect(page.locator('.cm-lintRange-error')).toBeVisible();
   await expect(nodes(page)).toHaveCount(7);
-  await page.getByRole('tab', { name: 'Problems (1)' }).click();
-  await expect(page.getByRole('tabpanel')).toContainText('line 3');
-  await page.getByRole('tabpanel').getByRole('button').first().click();
-  await expect(page.getByRole('tab', { name: 'Source' })).toHaveAttribute('aria-selected', 'true');
+  await problems.getByRole('button').click();
+  await expect(page.locator('.cm-content')).toBeFocused();
 });
 
 test('editing the source updates the diagram', async ({ page }) => {
@@ -64,26 +68,25 @@ test('editing the source updates the diagram', async ({ page }) => {
 });
 
 test('loading an example replaces the diagram', async ({ page }) => {
-  await page.getByLabel('Example').selectOption('ci-cd');
+  await command(page, 'CI/CD pipeline');
   await expect(canvas(page).locator('[data-node-id="prod"]')).toBeVisible();
 });
 
 test('switching theme re-renders with that theme', async ({ page }) => {
-  await page.getByLabel('Theme').selectOption('blueprint');
+  await chooseTheme(page, 'Blueprint');
   await expect(canvas(page).locator('svg > rect').first()).toHaveAttribute('fill', '#123a6b');
+  // The interface follows, so a dark diagram never sits in a light frame.
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'dark');
 });
 
 test('exports SVG, Mermaid and JSON as downloads', async ({ page }) => {
+  await page.getByLabel('Diagram title').fill('Shop Front');
   for (const [name, file] of [
-    ['SVG', 'diagram.svg'],
-    ['Mermaid', 'diagram.mmd'],
-    ['JSON', 'diagram.json'],
+    [/SVG/, 'shop-front.svg'],
+    [/Mermaid/, 'shop-front.mmd'],
+    [/FlowForge/, 'shop-front.json'],
   ] as const) {
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('group', { name: 'Export' }).getByRole('button', { name }).click(),
-    ]);
-    expect(download.suggestedFilename()).toBe(file);
+    expect((await exportAs(page, name)).suggestedFilename()).toBe(file);
   }
 });
 
@@ -103,10 +106,8 @@ test('hostile labels stay inert on the canvas', async ({ page }) => {
 });
 
 test.describe('suggestions and undo', () => {
-  const inspector = (page: Page) => page.getByRole('complementary', { name: 'Inspector' });
-
   test.beforeEach(async ({ page }) => {
-    await page.getByLabel('Example').selectOption('aws-serverless');
+    await command(page, 'AWS serverless API');
     await expect(canvas(page).locator('[data-node-id="gw"]')).toBeVisible();
     await canvas(page).locator('[data-node-id="gw"]').click();
   });
@@ -114,31 +115,33 @@ test.describe('suggestions and undo', () => {
   test('an uncertain service is only a suggestion until applied', async ({ page }) => {
     const suggestions = inspector(page).getByRole('region', { name: 'Suggestions' });
     await expect(suggestions).toContainText('Amazon API Gateway');
-    await expect(suggestions).toContainText('80%');
-    await expect(inspector(page)).not.toContainText('aws.api-gateway');
+    await expect(suggestions).toContainText('80% sure');
+    await expect(inspector(page)).not.toContainText('Provider');
 
     await suggestions.getByRole('button', { name: 'Apply Amazon API Gateway' }).click();
-    await expect(inspector(page)).toContainText('aws.api-gateway');
-    await expect(inspector(page)).toContainText('your choice');
+    await expect(inspector(page)).toContainText('Your choice');
     await expect(inspector(page).getByRole('region', { name: 'Suggestions' })).toHaveCount(0);
   });
 
   test('undo and redo move through decisions, by button and keyboard', async ({ page }) => {
     await inspector(page).getByRole('button', { name: 'Apply Amazon API Gateway' }).click();
-    await expect(inspector(page)).toContainText('your choice');
+    await expect(inspector(page)).toContainText('Your choice');
 
     await page.getByRole('button', { name: 'Undo' }).click();
-    await expect(inspector(page)).not.toContainText('your choice');
+    await expect(inspector(page)).not.toContainText('Your choice');
     await expect(inspector(page)).toContainText('Amazon API Gateway');
 
     await page.getByRole('button', { name: 'Redo' }).click();
-    await expect(inspector(page)).toContainText('your choice');
+    await expect(inspector(page)).toContainText('Your choice');
 
     await canvas(page).click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('ControlOrMeta+z');
     await canvas(page).locator('[data-node-id="gw"]').click();
-    await expect(inspector(page)).not.toContainText('your choice');
-    await expect(page.getByRole('button', { name: 'Redo' })).toBeEnabled();
+    await expect(inspector(page)).not.toContainText('Your choice');
+    await expect(page.getByRole('button', { name: 'Redo' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
   });
 
   test('ignored suggestions stay gone after editing the source', async ({ page }) => {
@@ -163,6 +166,31 @@ test.describe('suggestions and undo', () => {
     await page.keyboard.insertText('\n  extra[Extra]');
     await expect(canvas(page).locator('[data-node-id="extra"]')).toBeVisible();
     await canvas(page).locator('[data-node-id="gw"]').click();
-    await expect(inspector(page)).toContainText('your choice');
+    await expect(inspector(page)).toContainText('Your choice');
   });
+});
+
+test('pointing at a node traces what it touches', async ({ page }) => {
+  await canvas(page).locator('[data-node-id="kv"]').hover();
+  const lit = canvas(page).locator('[data-node-id][data-lit]');
+  await expect(lit).toHaveCount(2);
+  await page.getByLabel('Diagram title').hover();
+  await expect(canvas(page).locator('[data-tracing]')).toHaveCount(0);
+});
+
+test('a kind can be highlighted from the keyboard, and icons switched off', async ({ page }) => {
+  const data = page
+    .getByRole('group', { name: 'Highlight by kind' })
+    .getByRole('button', { name: 'Data' });
+  await data.focus();
+  await page.keyboard.press('Enter');
+  await expect(data).toHaveAttribute('aria-pressed', 'true');
+  await expect(canvas(page).locator('[data-node-id][data-lit]')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(canvas(page).locator('[data-tracing]')).toHaveCount(0);
+
+  await expect(canvas(page).locator('image').first()).toBeAttached();
+  await page.getByRole('button', { name: 'Theme' }).click();
+  await page.getByRole('switch', { name: /Icons/ }).click();
+  await expect(canvas(page).locator('image')).toHaveCount(0);
 });

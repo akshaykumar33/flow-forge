@@ -1,5 +1,6 @@
-import type { ArrowHead, GraphEdge, GraphModel } from '@flowforge/core';
+import type { ArrowHead, GraphEdge, GraphModel, GraphNode } from '@flowforge/core';
 import { lineHeight, type LayoutResult, type TextStyle } from '@flowforge/layout';
+import { toneOf } from './categories.js';
 import { color, escapeXml, num } from './escape.js';
 import { shapeMarkup } from './shapes.js';
 import { themes, type Theme, type ThemeId } from './themes.js';
@@ -115,21 +116,27 @@ export function renderSvg(
   }
   out.push('</g>');
 
-  const paint = {
-    fill: `fill="${theme.nodeFill}"`,
-    stroke: `stroke="${theme.nodeStroke}" stroke-width="${num(theme.strokeWidth)}"`,
+  const paintFor = (node: GraphNode) => {
+    const tone = toneOf(node.inferences.find((i) => i.key === 'category')?.value);
+    const stroke = (tone && theme.tones?.[tone]) ?? theme.nodeStroke;
+    return {
+      fill: `fill="${theme.nodeFill}"`,
+      stroke: `stroke="${stroke}" stroke-width="${num(theme.strokeWidth)}"`,
+    };
   };
   out.push('<g class="ff-nodes">');
   for (const node of model.nodes) {
     const box = layout.nodes[node.id]!;
     const icon = box.icon ? options.icons?.[node.id] : undefined;
-    // With an icon, the label is centred in the space below it.
-    const textTop = icon && box.icon ? box.icon.y + box.icon.height + 6 : box.y;
-    const textCy = textTop + (box.y + box.height - textTop) / 2;
+    // With an icon, the label sits right below it: layout centred the two as one block.
+    const textCy =
+      icon && box.icon
+        ? box.icon.y + box.icon.height + 6 + (box.lines.length * lineHeight(nodeFont)) / 2
+        : box.y + box.height / 2;
     out.push(
       `<g data-node-id="${escapeXml(node.id)}">`,
       `<title>${escapeXml(node.label)}</title>`,
-      shapeMarkup(node.shape, box, paint),
+      shapeMarkup(node.shape, box, paintFor(node)),
       ...(icon && box.icon ? [iconImage(icon, box.icon)].filter(Boolean) : []),
       textBlock(box.lines, box.x + box.width / 2, textCy, nodeFont, theme.nodeText, 'middle', true),
       '</g>',
@@ -140,7 +147,8 @@ export function renderSvg(
 }
 
 function resolveTheme(theme: ThemeId | Theme | undefined): Theme {
-  const chosen = typeof theme === 'string' ? themes[theme] : (theme ?? themes['enterprise-light']);
+  const chosen: Theme | undefined =
+    typeof theme === 'string' ? themes[theme] : (theme ?? themes['enterprise-light']);
   if (chosen === undefined) {
     throw new Error(
       `Unknown theme "${String(theme)}". Built-in themes: ${Object.keys(themes).join(', ')}.`,
@@ -160,6 +168,7 @@ function resolveTheme(theme: ThemeId | Theme | undefined): Theme {
     'accent',
   ] as const;
   for (const key of colours) color(chosen[key]);
+  for (const tone of Object.values(chosen.tones ?? {})) color(tone);
   if (!(chosen.strokeWidth > 0 && chosen.strokeWidth < 20)) {
     throw new Error(`Theme strokeWidth must be between 0 and 20, got ${chosen.strokeWidth}.`);
   }

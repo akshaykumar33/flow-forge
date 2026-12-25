@@ -7,7 +7,7 @@ import { EMPTY_DECISIONS, suggestionKey, type Decisions } from './decisions';
 import { EXAMPLES } from './examples';
 import type { Workspace } from './storage';
 
-export type BottomTab = 'source' | 'naming' | 'problems';
+export type SideTab = 'source' | 'outline' | 'naming';
 
 /** Undo depth; older entries drop off. */
 const MAX_HISTORY = 100;
@@ -19,6 +19,7 @@ const MAX_HISTORY = 100;
 interface Snapshot {
   decisions: Decisions;
   source?: string;
+  title?: string;
 }
 
 interface PipelineOutput {
@@ -31,8 +32,12 @@ interface PipelineOutput {
 }
 
 interface EditorState {
+  /** Shown above the diagram and used to name exported files. */
+  title: string;
   source: string;
   theme: ThemeId;
+  /** Whether recognised nodes show an icon for their kind. */
+  icons: boolean;
   model?: GraphModel;
   /** The model before the naming rule, which previews compare against. */
   baseModel?: GraphModel;
@@ -47,20 +52,31 @@ interface EditorState {
   selectedId?: string;
   /** Asks the canvas to bring a node into view. A new object each time, so repeats still work. */
   reveal?: { id: string };
-  /** Short message for the user, for example why a file could not be opened. */
-  notice?: { text: string; error: boolean };
-  bottomTab: BottomTab;
+  /** Playback follows only what is downstream of this node. */
+  flowFrom?: string;
+  /** Asks the canvas to play from the beginning. A new object each time, like `reveal`. */
+  playRequest?: object;
+  sideTab: SideTab;
+  sidebarOpen: boolean;
+  commandOpen: boolean;
+  setTitle(title: string): void;
   setSource(source: string): void;
   setTheme(theme: ThemeId): void;
+  setIcons(icons: boolean): void;
   setResult(result: PipelineOutput): void;
+  /** Forgets the diagram, for an empty document, so nothing stale can be shown or exported. */
+  clearResult(): void;
   setBusy(busy: boolean): void;
   select(id: string | undefined): void;
   revealNode(id: string): void;
-  setBottomTab(tab: BottomTab): void;
-  notify(text: string, error?: boolean): void;
-  clearNotice(): void;
+  /** Shows a tab, opening the sidebar if it is closed. */
+  showTab(tab: SideTab): void;
+  setSidebarOpen(open: boolean): void;
+  setCommandOpen(open: boolean): void;
+  setFlowFrom(id: string | undefined): void;
+  playFlow(from?: string): void;
   /** Replaces the document. Undoable, so opening a file never loses work. */
-  openSource(source: string, accepted?: Readonly<Record<string, Inference>>): void;
+  openSource(title: string, source: string, accepted?: Readonly<Record<string, Inference>>): void;
   /** Restores a saved session on start-up. */
   restore(workspace: Workspace): void;
   setNaming(naming: NamingProfile | undefined): void;
@@ -82,21 +98,27 @@ export const useEditor = create<EditorState>((set) => {
   /** The entry that takes the user back to the present state after applying `target`. */
   const inverse = (state: EditorState, target: Snapshot): Snapshot => ({
     decisions: state.decisions,
-    ...(target.source !== undefined && { source: state.source }),
+    ...(target.source !== undefined && { source: state.source, title: state.title }),
   });
 
   return {
+    title: EXAMPLES[0]!.name,
     source: EXAMPLES[0]!.source,
-    theme: 'enterprise-dark',
+    theme: 'clay',
+    icons: true,
     diagnostics: [],
     suggestions: [],
     decisions: EMPTY_DECISIONS,
     past: [],
     future: [],
     busy: true,
-    bottomTab: 'source',
+    sideTab: 'source',
+    sidebarOpen: true,
+    commandOpen: false,
+    setTitle: (title) => set({ title }),
     setSource: (source) => set({ source }),
     setTheme: (theme) => set({ theme }),
+    setIcons: (icons) => set({ icons }),
     // A failed parse keeps the last good diagram on screen, so a typo never blanks the canvas.
     setResult: ({ model, baseModel, svg, layout, diagnostics, suggestions }) =>
       set((state) => ({
@@ -109,25 +131,41 @@ export const useEditor = create<EditorState>((set) => {
           ? state.selectedId
           : undefined,
       })),
+    clearResult: () =>
+      set({
+        model: undefined,
+        baseModel: undefined,
+        layout: undefined,
+        svg: undefined,
+        diagnostics: [],
+        suggestions: [],
+        selectedId: undefined,
+        busy: false,
+      }),
     setBusy: (busy) => set({ busy }),
     select: (selectedId) => set({ selectedId }),
     revealNode: (id) => set({ selectedId: id, reveal: { id } }),
-    setBottomTab: (bottomTab) => set({ bottomTab }),
-    notify: (text, error = false) => set({ notice: { text, error } }),
-    clearNotice: () => set({ notice: undefined }),
-    openSource: (source, accepted = {}) =>
+    showTab: (sideTab) => set({ sideTab, sidebarOpen: true }),
+    setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+    setCommandOpen: (commandOpen) => set({ commandOpen }),
+    setFlowFrom: (flowFrom) => set({ flowFrom }),
+    playFlow: (from) => set({ flowFrom: from, playRequest: {} }),
+    openSource: (title, source, accepted = {}) =>
       set((state) => ({
-        past: [...state.past, { decisions: state.decisions, source: state.source }].slice(
-          -MAX_HISTORY,
-        ),
+        past: [
+          ...state.past,
+          { decisions: state.decisions, source: state.source, title: state.title },
+        ].slice(-MAX_HISTORY),
         future: [],
+        title,
         source,
         // Decisions are keyed by node id, so they must not leak into a different document.
         decisions: { ...EMPTY_DECISIONS, accepted },
         selectedId: undefined,
-        notice: undefined,
+        flowFrom: undefined,
       })),
-    restore: ({ source, theme, decisions }) => set({ source, theme, decisions }),
+    restore: ({ title, source, theme, icons, decisions }) =>
+      set({ title, source, icons, decisions, ...(theme && { theme }) }),
     setNaming: (naming) =>
       decide(({ naming: _previous, ...rest }) => (naming ? { ...rest, naming } : rest)),
     accept: (s) =>

@@ -7,7 +7,7 @@ import {
   type LabelCase,
   type NamingProfile,
 } from '@flowforge/transforms';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useEditor } from '../store';
 
 const CASES: Record<LabelCase, string> = {
@@ -20,9 +20,6 @@ const CASES: Record<LabelCase, string> = {
 
 const DEFAULT_PROFILE: NamingProfile = { template: '{env}-{label}', case: 'kebab', env: 'prod' };
 
-const field =
-  'h-8 w-full rounded-md border border-line bg-ground px-2 text-sm text-ink hover:border-muted';
-
 type TextKey = 'env' | 'region' | 'prefix' | 'suffix';
 const TEXT_FIELDS: [TextKey, string][] = [
   ['env', 'Environment'],
@@ -30,6 +27,7 @@ const TEXT_FIELDS: [TextKey, string][] = [
   ['prefix', 'Prefix'],
   ['suffix', 'Suffix'],
 ];
+const TOKENS = ['label', 'env', 'region', 'prefix', 'suffix', 'seq', 'category'];
 
 /** Label changes the draft would make, compared with the labels written in the source. */
 function preview(model: GraphModel, draft: NamingProfile) {
@@ -43,6 +41,9 @@ function preview(model: GraphModel, draft: NamingProfile) {
   return { renames, messages: result.diagnostics.map((d) => d.message) };
 }
 
+const labelClass = 'flex min-w-0 flex-col gap-1.5 text-xs text-muted';
+const fieldClass = 'field text-[13px] text-ink';
+
 /**
  * Edits a draft naming rule and shows every rename before anything changes. Only "Apply" touches
  * the diagram, and the Mermaid source keeps the original labels either way.
@@ -52,6 +53,7 @@ export function NamingPanel() {
   const applied = useEditor((s) => s.decisions.naming);
   const setNaming = useEditor((s) => s.setNaming);
   const [draft, setDraft] = useState<NamingProfile>(applied ?? DEFAULT_PROFILE);
+  const template = useRef<HTMLInputElement>(null);
 
   // Undo, redo and opening a file change the applied rule from outside; follow them.
   const [lastApplied, setLastApplied] = useState(applied);
@@ -66,31 +68,77 @@ export function NamingPanel() {
   );
   const isApplied = applied !== undefined && JSON.stringify(applied) === JSON.stringify(draft);
 
+  const insertToken = (token: string) => {
+    const input = template.current;
+    const at = input?.selectionStart ?? draft.template.length;
+    const end = input?.selectionEnd ?? at;
+    const text = `{${token}}`;
+    setDraft({
+      ...draft,
+      template: draft.template.slice(0, at) + text + draft.template.slice(end),
+    });
+    // After React has written the new value, put the cursor behind the token.
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(at + text.length, at + text.length);
+    });
+  };
+
   return (
-    <div className="flex h-full">
+    <div className="flex h-full flex-col gap-6 overflow-auto px-5 pb-6">
       <form
         aria-label="Naming rule"
-        className="flex w-[600px] shrink-0 flex-col gap-2 overflow-auto border-r border-line p-3"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (renames.length > 0) setNaming(draft);
         }}
       >
-        <div className="flex gap-2">
-          <label className="flex flex-[1.6] flex-col gap-1 text-xs text-muted">
-            Template
+        <div className="flex flex-col gap-2">
+          <label className={labelClass}>
+            Pattern
             <input
-              className={`${field} font-mono`}
+              ref={template}
+              className={`${fieldClass} font-mono`}
               value={draft.template}
               spellCheck={false}
-              aria-describedby="naming-tokens"
               onChange={(e) => setDraft({ ...draft, template: e.target.value })}
             />
           </label>
-          <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
-            Case
+          <div role="group" aria-label="Insert into the pattern" className="flex flex-wrap gap-1">
+            {TOKENS.map((token) => (
+              <button
+                key={token}
+                type="button"
+                aria-label={`Insert ${token}`}
+                onClick={() => insertToken(token)}
+                className="h-6 rounded-md bg-hover px-2 text-xs text-muted hover:text-ink"
+              >
+                {token}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          {/* Only the values this pattern uses. */}
+          {TEXT_FIELDS.filter(([key]) => draft.template.includes(`{${key}}`)).map(
+            ([key, label]) => (
+              <label key={key} className={labelClass}>
+                {label}
+                <input
+                  className={fieldClass}
+                  value={draft[key] ?? ''}
+                  spellCheck={false}
+                  onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                />
+              </label>
+            ),
+          )}
+          <label className={labelClass}>
+            Style
             <select
-              className={field}
+              className={fieldClass}
               value={draft.case ?? 'preserve'}
               onChange={(e) => setDraft({ ...draft, case: e.target.value as LabelCase })}
             >
@@ -101,10 +149,10 @@ export function NamingPanel() {
               ))}
             </select>
           </label>
-          <label className="flex flex-1 flex-col gap-1 text-xs text-muted">
+          <label className={labelClass}>
             Apply to
             <select
-              className={field}
+              className={fieldClass}
               value={draft.groupIds?.[0] ?? ''}
               onChange={(e) => {
                 const { groupIds: _all, ...rest } = draft;
@@ -120,73 +168,48 @@ export function NamingPanel() {
             </select>
           </label>
         </div>
-        <p id="naming-tokens" className="font-mono text-[11px] text-muted">
-          {'{label} {env} {region} {prefix} {suffix} {seq} {category}'}
-        </p>
-        <div className="flex items-end gap-2">
-          {TEXT_FIELDS.map(([key, label]) => (
-            <label key={key} className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted">
-              {label}
-              <input
-                className={field}
-                value={draft[key] ?? ''}
-                spellCheck={false}
-                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-              />
-            </label>
-          ))}
+
+        <div className="flex gap-2">
           <button
             type="submit"
             disabled={renames.length === 0 || isApplied}
-            className="h-8 rounded-md bg-accent px-3 text-sm font-semibold text-accent-ink disabled:opacity-50"
+            className="button button-primary flex-1"
           >
-            {isApplied ? 'Applied' : 'Apply'}
+            {isApplied
+              ? 'Applied'
+              : `Rename ${renames.length} ${renames.length === 1 ? 'label' : 'labels'}`}
           </button>
           {applied && (
-            <button
-              type="button"
-              onClick={() => setNaming(undefined)}
-              className="h-8 rounded-md border border-line px-3 text-sm hover:border-muted"
-            >
+            <button type="button" onClick={() => setNaming(undefined)} className="button">
               Remove
             </button>
           )}
         </div>
       </form>
 
-      <section aria-label="Rename preview" className="min-w-0 flex-1 overflow-auto p-3 text-sm">
-        <h3 className="pb-2 text-xs text-muted" aria-live="polite">
+      <section aria-label="Rename preview" className="min-w-0">
+        <p className="text-xs text-muted" aria-live="polite">
           {renames.length === 0
             ? 'This rule renames nothing.'
-            : `${renames.length} ${renames.length === 1 ? 'label changes' : 'labels change'}. Your source keeps the originals.`}
-        </h3>
+            : 'Preview. Your source keeps the original names.'}
+        </p>
         {messages.map((m) => (
-          <p key={m} className="pb-1 text-xs text-warn">
+          <p key={m} className="pt-2 text-xs text-warn">
             {m}
           </p>
         ))}
-        {renames.length > 0 && (
-          <table className="w-full table-fixed border-collapse text-left font-mono text-xs">
-            <thead className="sr-only">
-              <tr>
-                <th scope="col">Before</th>
-                <th scope="col">After</th>
-              </tr>
-            </thead>
-            <tbody>
-              {renames.map((r) => (
-                <tr key={r.id} className="border-t border-line">
-                  <td className="truncate py-1.5 pr-3 text-muted" title={r.before}>
-                    {r.before}
-                  </td>
-                  <td className="truncate py-1.5 text-ok" title={r.after}>
-                    {r.after}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <ul className="pt-1">
+          {renames.map((r) => (
+            <li key={r.id} className="border-b border-line py-2.5 last:border-0">
+              <del className="block truncate text-xs text-muted no-underline" title={r.before}>
+                {r.before}
+              </del>
+              <ins className="block truncate font-medium no-underline" title={r.after}>
+                {r.after}
+              </ins>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   );

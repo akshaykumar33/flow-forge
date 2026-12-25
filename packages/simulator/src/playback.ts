@@ -38,6 +38,12 @@ export function stepForward(state: PlaybackState, stages: number): PlaybackState
   return { stage: state.stage + 1, progress: 0, mode: 'stepping' };
 }
 
+/** Shows one stage as completed, for a scrubber. Values out of range go to the nearest end. */
+export function seek(stage: number, stages: number): PlaybackState {
+  const target = Math.min(Math.trunc(stage), stages - 1);
+  return target < 0 ? IDLE : { stage: target, progress: 1, mode: 'paused' };
+}
+
 /** Goes to the end of the previous stage; from the first stage, back to the beginning. */
 export function stepBack(state: PlaybackState): PlaybackState {
   if (state.stage <= 0) return IDLE;

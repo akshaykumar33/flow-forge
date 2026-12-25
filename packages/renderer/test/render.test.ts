@@ -4,7 +4,16 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { GraphModel } from '@flowforge/core';
 import { layoutModel } from '@flowforge/layout';
 import { parse } from '@flowforge/parser';
-import { escapeXml, renderSvg, themes, type Theme, type ThemeId } from '../src/index.js';
+import {
+  glyphBadge,
+  glyphFor,
+  escapeXml,
+  renderSvg,
+  themes,
+  toneOf,
+  type Theme,
+  type ThemeId,
+} from '../src/index.js';
 
 const fixture = (name: string) =>
   readFileSync(new URL(`../../parser/test/fixtures/${name}.mmd`, import.meta.url), 'utf8');
@@ -168,11 +177,76 @@ describe('themes', () => {
     // WCAG 1.4.11: outlines that identify a shape need 3:1 against what surrounds them.
     expect(contrast(t.nodeStroke, t.background)).toBeGreaterThanOrEqual(3);
     expect(contrast(t.nodeStroke, t.groupFill)).toBeGreaterThanOrEqual(3);
+    for (const tone of Object.values(t.tones ?? {})) {
+      expect(contrast(tone, t.background)).toBeGreaterThanOrEqual(3);
+      expect(contrast(tone, t.groupFill)).toBeGreaterThanOrEqual(3);
+      expect(contrast(tone, t.nodeFill)).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it.each(THEME_IDS)('%s: matches the visual snapshot', async (id) => {
     const { svg } = await render(fixture('azure-architecture'), id);
     await expect(svg).toMatchFileSnapshot(`./__snapshots__/azure-architecture.${id}.svg`);
+  });
+});
+
+describe('categories', () => {
+  const node = (category: string) => ({
+    id: category,
+    label: category,
+    shape: 'rectangle' as const,
+    inferences: [
+      { key: 'category', value: category, confidence: 1, provenance: 'user' as const, reason: '' },
+    ],
+  });
+
+  it('outlines a node in the colour of its kind, and unknown kinds in the neutral colour', async () => {
+    const model = await parseOk('flowchart LR\n  a --> b\n');
+    const tinted = { ...model, nodes: [node('database'), node('toString')], edges: [] };
+    const { layout } = await layoutModel(tinted);
+    const stroke = (svg: string, id: string) =>
+      parseSvg(svg).querySelector(`[data-node-id="${id}"] rect`)!.getAttribute('stroke');
+    const clay = renderSvg(tinted, layout, { theme: 'clay' });
+    expect(stroke(clay, 'database')).toBe(themes.clay.tones.data);
+    expect(stroke(clay, 'toString')).toBe(themes.clay.nodeStroke);
+    // Themes without kinds are unchanged.
+    expect(stroke(renderSvg(tinted, layout), 'database')).toBe(
+      themes['enterprise-light'].nodeStroke,
+    );
+  });
+
+  it.each([
+    ['Orders database', 'database'],
+    ['Notify author', 'bell'],
+    ['Git repository', 'git-branch'],
+    ['Deploy to staging', 'rocket-launch'],
+    ['Tests pass?', 'test-tube'],
+    ['Payment API', 'plugs-connected'],
+    ['Event bus', 'tray'],
+    ['constructor', 'cube'],
+    ['', 'cube'],
+    ['注文', 'cube'],
+  ])('chooses a picture from the words %j', (label, glyph) => {
+    expect(glyphFor({ label, shape: 'rectangle', inferences: [] })).toBe(glyph);
+  });
+
+  it('prefers the service, survives renaming, and falls back to the shape', () => {
+    const inferred = (key: string, value: string) => ({ ...node('x').inferences[0]!, key, value });
+    const base = { label: 'prod-x1', shape: 'diamond' as const, inferences: [] };
+    expect(glyphFor(base)).toBe('question');
+    expect(glyphFor({ ...base, inferences: [inferred('original-label', 'Email')] })).toBe(
+      'envelope-simple',
+    );
+    expect(
+      glyphFor({ ...base, label: 'User', inferences: [inferred('service', 'azure.key-vault')] }),
+    ).toBe('vault');
+  });
+
+  it('draws well-formed badges and never accepts markup as a colour', () => {
+    expect(parseSvg(glyphBadge('database', '#4a7aa9')).querySelectorAll('path')).toHaveLength(2);
+    expect(() => glyphBadge('database', 'red"/><script>')).toThrow(/colour/);
+    expect(toneOf('cache')).toBe('data');
+    expect(toneOf(undefined)).toBeUndefined();
   });
 });
 
