@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { canvas, chooseTheme, command, exportAs, inspector, tab } from './helpers';
+import { canvas, chooseTheme, command, exportAs, inspector, node, tab } from './helpers';
 
 const nodes = (page: Page) => canvas(page).locator('[data-node-id]');
 
@@ -222,4 +222,17 @@ test('without the logo files, nodes fall back to drawings', async ({ page }) => 
   await page.reload();
   await expect(canvas(page).locator('[data-node-id="sql"] image')).toBeAttached();
   await expect(page.getByRole('region', { name: 'Problems' })).toBeEmpty();
+});
+
+test('flowchart shapes are drawn, and symbols stay reachable without a label', async ({ page }) => {
+  await command(page, 'Order handling flowchart');
+  await expect(node(page, 'invoice')).toBeVisible();
+  // A page with a wavy foot, not a box.
+  await expect(node(page, 'invoice').locator('path').first()).toHaveAttribute('d', /C/);
+  await expect(node(page, 'begin').locator('text')).toHaveCount(0);
+  await expect(node(page, 'note').locator('image')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Problems' })).toBeEmpty();
+  await tab(page, 'Outline').click();
+  await page.getByRole('button', { name: 'begin' }).click();
+  await expect(inspector(page)).toContainText('start');
 });
