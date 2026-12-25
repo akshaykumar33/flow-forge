@@ -4,6 +4,7 @@ export {
   IDLE,
   pause,
   play,
+  seek,
   stepBack,
   stepForward,
   type PlaybackMode,

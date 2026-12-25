@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, IDLE, pause, play, stepBack, stepForward } from '../src/index.js';
+import { advance, IDLE, pause, play, seek, stepBack, stepForward } from '../src/index.js';
 
 describe('playback', () => {
   it('plays each stage in turn and stops at the end without looping', () => {
@@ -43,6 +43,13 @@ describe('playback', () => {
     expect(first).toEqual({ stage: 0, progress: 1, mode: 'paused' });
     expect(stepBack(first)).toEqual(IDLE);
     expect(stepBack(IDLE)).toEqual(IDLE);
+  });
+
+  it('seeks to a completed stage, within range', () => {
+    expect(seek(1, 3)).toEqual({ stage: 1, progress: 1, mode: 'paused' });
+    expect(seek(9, 3).stage).toBe(2);
+    expect(seek(-1, 3)).toEqual(IDLE);
+    expect(seek(0, 0)).toEqual(IDLE);
   });
 
   it('never skips a stage on a slow frame, and an empty plan stays idle', () => {
