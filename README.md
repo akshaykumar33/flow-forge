@@ -3,10 +3,10 @@
 FlowForge turns Mermaid diagrams into a typed, validated graph model, the foundation for polished,
 provider-aware architecture diagrams.
 
-> **Status: early development (Phase 5 of 8 in progress).** FlowForge parses, validates,
+> **Status: early development (Phase 6 of 8 in progress).** FlowForge parses, validates,
 > transforms, recognises cloud services in, compares, re-exports, lays out and renders Mermaid
 > **flowcharts** to SVG or PNG, from code, the `flowforge` CLI, or an early browser editor.
-> Animation and simulation do not exist yet. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for
+> The editor can play a diagram's flow; behaviour simulation does not exist yet. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for
 > exactly what works.
 
 ## What works today
@@ -111,6 +111,7 @@ if (result.ok) {
 | `@flowforge/providers`  | Azure, AWS and Google Cloud service registry and cautious recognition (no icons, ADR-0007)     |
 | `@flowforge/layout`     | ELK layout and readability checks                                                              |
 | `@flowforge/renderer`   | Themed, sanitised SVG output (6 themes)                                                        |
+| `@flowforge/simulator`  | Flow order and playback state; visual playback only, no timing model yet (ADR-0009)            |
 | `@flowforge/cli`        | The `flowforge` command                                                                        |
 
 ## Development
@@ -161,4 +162,8 @@ Works today: live preview while typing, problems with line numbers (click to jum
 Mermaid, Markdown and JSON files, naming rules with a preview of every rename, accepting or
 ignoring suggested services, undo and redo, node search (press `/`), a minimap, six themes, and
 export to SVG, PNG, Mermaid and JSON. Your work is saved in this browser only. Not yet: icon
-packs, several saved projects, resizable panels and animation.
+packs, several saved projects, resizable panels and animated export.
+
+Press play on the canvas to watch the flow: packets travel along the connections in the order the
+arrows give, from the start or from the selected node. This shows the order of connections, not
+real timing. With reduced motion turned on, stages light up without movement.
