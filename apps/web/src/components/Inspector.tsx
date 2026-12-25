@@ -56,7 +56,7 @@ export function Inspector() {
       className="floating card-in absolute inset-x-3 bottom-20 z-10 max-h-[45%] overflow-auto rounded-2xl p-5 md:inset-x-auto md:bottom-auto md:right-4 md:top-1 md:max-h-[calc(100%-7rem)] md:w-[300px]"
     >
       <div className="flex items-start justify-between gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-hover [&_svg]:size-6">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-hover [&>*]:size-6 [&_svg]:size-6">
           <NodeGlyph node={node} />
         </span>
         <div className="min-w-0 flex-1">

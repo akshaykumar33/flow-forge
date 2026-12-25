@@ -27,6 +27,8 @@ interface PipelineOutput {
   baseModel?: GraphModel;
   layout?: LayoutResult;
   svg?: string;
+  /** Logo file per node, for the nodes that show an official logo. */
+  logos?: Record<string, string>;
   diagnostics: Diagnostic[];
   suggestions?: Suggestion[];
 }
@@ -43,6 +45,8 @@ interface EditorState {
   baseModel?: GraphModel;
   layout?: LayoutResult;
   svg?: string;
+  /** Logo file per node, for the nodes that show an official logo. */
+  logos: Record<string, string>;
   diagnostics: Diagnostic[];
   suggestions: Suggestion[];
   decisions: Decisions;
@@ -106,6 +110,7 @@ export const useEditor = create<EditorState>((set) => {
     source: EXAMPLES[0]!.source,
     theme: 'clay',
     icons: true,
+    logos: {},
     diagnostics: [],
     suggestions: [],
     decisions: EMPTY_DECISIONS,
@@ -120,12 +125,14 @@ export const useEditor = create<EditorState>((set) => {
     setTheme: (theme) => set({ theme }),
     setIcons: (icons) => set({ icons }),
     // A failed parse keeps the last good diagram on screen, so a typo never blanks the canvas.
-    setResult: ({ model, baseModel, svg, layout, diagnostics, suggestions }) =>
+    setResult: ({ model, baseModel, svg, layout, logos, diagnostics, suggestions }) =>
       set((state) => ({
         diagnostics,
         busy: false,
         // The canvas needs these to describe the same diagram, so they only change together.
-        ...(model && layout && svg !== undefined && { model, baseModel, layout, svg }),
+        ...(model &&
+          layout &&
+          svg !== undefined && { model, baseModel, layout, svg, logos: logos ?? {} }),
         ...(suggestions && { suggestions }),
         selectedId: (model ?? state.model)?.nodes.some((n) => n.id === state.selectedId)
           ? state.selectedId
@@ -137,6 +144,7 @@ export const useEditor = create<EditorState>((set) => {
         baseModel: undefined,
         layout: undefined,
         svg: undefined,
+        logos: {},
         diagnostics: [],
         suggestions: [],
         selectedId: undefined,

@@ -75,8 +75,10 @@ export function ThemePicker() {
           </RadioGroup.Root>
           <label className="mt-4 flex items-center justify-between gap-4 border-t border-line pt-4">
             <span>
-              Icons
-              <span className="block text-xs text-muted">Show what kind of thing each node is</span>
+              Icons and logos
+              <span className="block text-xs text-muted">
+                Product logos, which belong to their owners, and drawings for the rest
+              </span>
             </span>
             <Switch.Root
               checked={icons}

@@ -23,7 +23,7 @@ function Item(props: { value: string; onRun(): void; icon: ReactNode; children: 
         setCommandOpen(false);
         props.onRun();
       }}
-      className="menu-item text-ink [&>svg]:text-muted [&_svg]:size-4 [&_svg]:shrink-0"
+      className="menu-item text-ink [&>svg]:text-muted [&_:is(svg,img)]:size-4 [&_svg]:shrink-0"
     >
       {props.icon}
       <span className="truncate">{props.children}</span>
