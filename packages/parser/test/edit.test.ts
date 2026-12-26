@@ -37,7 +37,7 @@ function changed(after: string, before = SOURCE) {
 }
 
 describe('editSource', () => {
-  it('starts a diagram from nothing', async () => {
+  it('starts a diagram from nothing', { timeout: 30_000 }, async () => {
     const { source } = await edited(
       { type: 'add-node', id: 'a', label: 'A', shape: 'diamond' },
       '',
@@ -84,6 +84,61 @@ describe('editSource', () => {
     expect(changed(source).new).toEqual(['  fd --> app -.->|"reply"| user']);
   });
 
+  it('keeps what Mermaid has no syntax for in lines of its own, and takes them back', async () => {
+    const start = 'flowchart LR\n  %% mine\n  a[Start here] --> b:::warm\n';
+    const styled: Edit[] = [
+      { type: 'set-node', id: 'a', shape: 'star' },
+      { type: 'set-node', id: 'a', motion: 'pulse' },
+      { type: 'set-node', id: 'b', icon: 'ph:bell-duotone' },
+      { type: 'set-edge', id: 'L_a_b_0', motion: 'dots', bend: 'curved' },
+    ];
+    let source = start;
+    for (const edit of styled) source = (await edited(edit, source)).source;
+    expect(source).toBe(
+      'flowchart LR\n  %% mine\n  a[Start here] e1@--> b:::warm\n' +
+        '  class a shape-star\n  class a motion-pulse\n' +
+        '  b@{ shape: rect, icon: "ph:bell-duotone", label: "b" }\n' +
+        '  e1@{ curve: basis }\n  class e1 motion-dots\n',
+    );
+    const after = await model(source);
+    expect(after.nodes).toMatchObject([
+      { id: 'a', label: 'Start here', shape: 'star', motion: 'pulse' },
+      { id: 'b', shape: 'rectangle', icon: 'ph:bell-duotone' },
+    ]);
+    expect(after.edges).toMatchObject([{ id: 'e1', bend: 'curved', motion: 'dots' }]);
+
+    const cleared: Edit[] = [
+      { type: 'set-edge', id: 'e1', motion: 'none', bend: 'auto' },
+      { type: 'set-node', id: 'a', shape: 'rectangle', motion: 'none' },
+      { type: 'set-node', id: 'b', icon: 'auto' },
+    ];
+    for (const edit of cleared) source = (await edited(edit, source)).source;
+    expect(source).toBe('flowchart LR\n  %% mine\n  a[Start here] e1@--> b:::warm\n  b["b"]\n');
+  });
+
+  it('removes an animated connection without leaving its settings behind', async () => {
+    const source = 'flowchart LR\n  a e1@--> b --> a\n  e1@{ animation: slow }\n';
+    const out = await edited({ type: 'remove-edge', id: 'e1' }, source);
+    expect(out).toMatchObject({ rewritten: false, source: 'flowchart LR\n  a\n  b --> a\n' });
+  });
+
+  it('adds a node on a line of a chosen kind', async () => {
+    const { source } = await edited(
+      {
+        type: 'add-node',
+        id: 'b',
+        label: 'B',
+        shape: 'gear',
+        icon: 'ph:gear-duotone',
+        from: 'a',
+        line: { stroke: 'thick', arrowStart: 'arrow', motion: 'flow' },
+      },
+      'flowchart LR\n  a\n',
+    );
+    expect(source).toContain('a e1@<==> b@{ shape: rect, icon: "ph:gear-duotone", label: "B" }');
+    expect((await model(source)).edges[0]).toMatchObject({ motion: 'flow', arrowStart: 'arrow' });
+  });
+
   it('removes a node with everything said about it, and nothing else', async () => {
     const { source, rewritten } = await edited({ type: 'remove-node', id: 'kv' });
     expect(rewritten).toBe(false);
@@ -104,19 +159,22 @@ describe('editSource', () => {
         { type: 'remove-node', id },
         { type: 'set-node', id, label: 'New <b>name</b> | #1' },
         { type: 'set-node', id, shape: 'hexagon' },
+        { type: 'set-node', id, shape: 'star', motion: 'glow' },
+        { type: 'set-node', id, icon: 'ph:bell-duotone' },
         { type: 'connect', source: id, target: 'user' },
       ]),
       ...edges.flatMap(({ id }): Edit[] => [
         { type: 'remove-edge', id },
         { type: 'set-edge', id, label: 'a "b" -->' },
         { type: 'set-edge', id, stroke: 'thick', arrowEnd: 'none' },
+        { type: 'set-edge', id, motion: 'comet', bend: 'curved' },
       ]),
     ];
     for (const edit of edits) {
       const result = await edited(edit);
       expect(result.source, JSON.stringify(edit)).toContain('%% who calls what');
     }
-  });
+  }, 30_000);
 
   it('writes the whole diagram again when no small change can do it, and says so', async () => {
     const out = await edited({ type: 'move-node', id: 'sql' });

@@ -8,7 +8,7 @@ export {
 } from './parse.js';
 export { SHAPE_NAMES } from './shape-names.js';
 export { isSafeId, toMermaid, type EmitResult } from './emit.js';
-export { editSource, type Edit, type EditResult } from './edit.js';
+export { editSource, type Edit, type EditResult, type LineStyle } from './edit.js';
 
 /**
  * Node entry. Mermaid's bundled DOMPurify needs a `window` at import time (ADR-0004), so a jsdom

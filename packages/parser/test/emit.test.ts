@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { serializeModel, type GraphModel } from '@flowforge/core';
+import {
+  BENDS,
+  FIGURES,
+  LINE_MOTIONS,
+  NODE_MOTIONS,
+  serializeModel,
+  type GraphModel,
+} from '@flowforge/core';
 import { parse, SHAPE_NAMES, toMermaid } from '../src/node.js';
 
 const fixture = (name: string) =>
@@ -186,5 +193,53 @@ describe('toMermaid losses', () => {
         { code: 'emit-invalid-id', elementId: 'end' },
       ],
     });
+  });
+});
+
+describe('what FlowForge adds to Mermaid', () => {
+  it('survives being written and read again', async () => {
+    const nodes = [...FIGURES, ...NODE_MOTIONS].map((name, i): GraphModel['nodes'][number] => ({
+      id: `n${i}`,
+      label: name,
+      shape: i < FIGURES.length ? FIGURES[i]! : 'cloud',
+      ...(i >= FIGURES.length && { motion: NODE_MOTIONS[i - FIGURES.length]! }),
+      ...(i % 3 === 0 && { icon: 'logos:figma' }),
+      inferences: [],
+    }));
+    const styles = [undefined, ...LINE_MOTIONS].flatMap((motion) =>
+      [undefined, ...BENDS].map((bend) => ({ ...(motion && { motion }), ...(bend && { bend }) })),
+    );
+    const edges = styles.map((style, i): GraphModel['edges'][number] => ({
+      id: `L_n${i}_n${i + 1}_0`,
+      source: `n${i}`,
+      target: `n${i + 1}`,
+      label: '',
+      stroke: 'solid',
+      arrowStart: 'none',
+      arrowEnd: 'arrow',
+      ...style,
+    }));
+    const model: GraphModel = {
+      version: 1,
+      diagramType: 'flowchart',
+      direction: 'LR',
+      nodes,
+      edges,
+      groups: [],
+    };
+    const out = toMermaid(model);
+    if (!out.ok) throw new Error('not written');
+    expect(out.losses).toEqual([]);
+    const back = await parse(out.source);
+    if (!back.ok) throw new Error(back.diagnostics[0]?.message);
+    const plain = (m: GraphModel) => [m.nodes, m.edges.map(({ id: _id, ...e }) => e)];
+    expect(plain(back.model)).toEqual(plain(model));
+  });
+
+  it('ignores an icon name that could be a path', async () => {
+    const result = await parse('flowchart LR\n  a@{ icon: "../../secret", label: "A" }\n');
+    if (!result.ok) throw new Error('refused');
+    expect(result.model.nodes[0]).not.toHaveProperty('icon');
+    expect(result.diagnostics[0]).toMatchObject({ code: 'icon-unsupported' });
   });
 });
