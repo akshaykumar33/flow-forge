@@ -59,6 +59,9 @@ interface EditorState {
   past: Snapshot[];
   future: Snapshot[];
   busy: boolean;
+  /** Every selected node. */
+  selectedIds: readonly string[];
+  /** The selected node, when there is exactly one. */
   selectedId?: string;
   /** A node or a connection is selected, never both. */
   selectedEdgeId?: string;
@@ -72,6 +75,8 @@ interface EditorState {
   playRequest?: object;
   /** The node an icon is being chosen for in the library. */
   iconFor?: string;
+  /** A new object for every document that is opened, so the canvas knows to show all of it. */
+  documentKey: object;
   sideTab: SideTab;
   sidebarOpen: boolean;
   commandOpen: boolean;
@@ -86,6 +91,7 @@ interface EditorState {
   clearResult(): void;
   setBusy(busy: boolean): void;
   select(id: string | undefined): void;
+  selectMany(ids: readonly string[]): void;
   selectEdge(id: string | undefined): void;
   startRename(id: string | undefined): void;
   setIconFor(id: string | undefined): void;
@@ -118,6 +124,22 @@ export const useEditor = create<EditorState>((set) => {
       decisions: next(state.decisions),
     }));
 
+  const choose = (ids: readonly string[]) => ({
+    selectedIds: ids,
+    selectedId: ids.length === 1 ? ids[0] : undefined,
+    selectedEdgeId: undefined,
+    renamingId: undefined,
+    iconFor: undefined,
+  });
+  /** What is left of the selection in a new version of the diagram. */
+  const stillThere = ({ selectedIds }: EditorState, model: GraphModel | undefined) => {
+    const ids = selectedIds.filter((id) => model?.nodes.some((n) => n.id === id));
+    return { selectedIds: ids, selectedId: ids.length === 1 ? ids[0] : undefined };
+  };
+  /** Undoing or repeating the opening of a document shows a different one. */
+  const reopened = (state: EditorState, { title }: Snapshot) =>
+    title !== undefined && title !== state.title ? { documentKey: {} } : {};
+
   /** The entry that takes the user back to the present state after applying `target`. */
   const inverse = (state: EditorState, target: Snapshot): Snapshot => ({
     decisions: state.decisions,
@@ -138,6 +160,8 @@ export const useEditor = create<EditorState>((set) => {
     past: [],
     future: [],
     busy: true,
+    selectedIds: [],
+    documentKey: {},
     sideTab: 'source',
     sidebarOpen: true,
     commandOpen: false,
@@ -157,9 +181,7 @@ export const useEditor = create<EditorState>((set) => {
           layout &&
           svg !== undefined && { model, baseModel, layout, svg, movingSvg, logos: logos ?? {} }),
         ...(suggestions && { suggestions }),
-        selectedId: (model ?? state.model)?.nodes.some((n) => n.id === state.selectedId)
-          ? state.selectedId
-          : undefined,
+        ...stillThere(state, model ?? state.model),
         selectedEdgeId: (model ?? state.model)?.edges.some((e) => e.id === state.selectedEdgeId)
           ? state.selectedEdgeId
           : undefined,
@@ -174,21 +196,13 @@ export const useEditor = create<EditorState>((set) => {
         logos: {},
         diagnostics: [],
         suggestions: [],
-        selectedId: undefined,
-        selectedEdgeId: undefined,
-        renamingId: undefined,
+        ...choose([]),
         busy: false,
       }),
     setBusy: (busy) => set({ busy }),
-    select: (selectedId) =>
-      set({
-        selectedId,
-        selectedEdgeId: undefined,
-        renamingId: undefined,
-        iconFor: undefined,
-      }),
-    selectEdge: (selectedEdgeId) =>
-      set({ selectedEdgeId, selectedId: undefined, renamingId: undefined, iconFor: undefined }),
+    select: (id) => set(choose(id === undefined ? [] : [id])),
+    selectMany: (ids) => set(choose(ids)),
+    selectEdge: (selectedEdgeId) => set({ ...choose([]), selectedEdgeId }),
     startRename: (renamingId) => set({ renamingId }),
     setIconFor: (iconFor) =>
       set({ iconFor, ...(iconFor !== undefined && { sideTab: 'insert', sidebarOpen: true }) }),
@@ -201,7 +215,7 @@ export const useEditor = create<EditorState>((set) => {
         future: [],
         source,
       })),
-    revealNode: (id) => set({ selectedId: id, selectedEdgeId: undefined, reveal: { id } }),
+    revealNode: (id) => set({ ...choose([id]), reveal: { id } }),
     showTab: (sideTab) => set({ sideTab, sidebarOpen: true }),
     setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
     setCommandOpen: (commandOpen) => set({ commandOpen }),
@@ -218,13 +232,21 @@ export const useEditor = create<EditorState>((set) => {
         source,
         // Decisions are keyed by node id, so they must not leak into a different document.
         decisions: { ...EMPTY_DECISIONS, accepted },
-        selectedId: undefined,
-        selectedEdgeId: undefined,
-        renamingId: undefined,
+        ...choose([]),
+        documentKey: {},
         flowFrom: undefined,
       })),
     restore: ({ title, source, theme, icons, look, moving, decisions }) =>
-      set({ title, source, icons, look, moving, decisions, ...(theme && { theme }) }),
+      set({
+        title,
+        source,
+        icons,
+        look,
+        moving,
+        decisions,
+        documentKey: {},
+        ...(theme && { theme }),
+      }),
     setNaming: (naming) =>
       decide(({ naming: _previous, ...rest }) => (naming ? { ...rest, naming } : rest)),
     accept: (s) =>
@@ -239,6 +261,7 @@ export const useEditor = create<EditorState>((set) => {
         if (!target) return state;
         return {
           ...target,
+          ...reopened(state, target),
           past: state.past.slice(0, -1),
           future: [inverse(state, target), ...state.future],
         };
@@ -249,6 +272,7 @@ export const useEditor = create<EditorState>((set) => {
         if (!target) return state;
         return {
           ...target,
+          ...reopened(state, target),
           past: [...state.past, inverse(state, target)],
           future: state.future.slice(1),
         };

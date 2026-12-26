@@ -147,18 +147,21 @@ test('an empty document offers ways to begin, and has nothing to export', async 
   await expect(node(page, 'prod')).toBeInViewport({ ratio: 0.99 });
 });
 
-test('the inspector makes room instead of covering the diagram', async ({ page }) => {
-  await node(page, 'app').click();
+test('the inspector never covers what is selected, and the diagram keeps its size', async ({
+  page,
+}) => {
+  // The one furthest to the right, where the inspector opens.
+  const before = (await node(page, 'sb').boundingBox())!;
+  await node(page, 'sb').click();
   await expect(inspector(page)).toBeVisible();
   await expect
     .poll(async () => {
-      const card = await inspector(page).boundingBox();
-      const boxes = await canvas(page)
-        .locator('[data-node-id]')
-        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
-      return Math.max(...boxes) <= card!.x;
+      const card = (await inspector(page).boundingBox())!;
+      const box = (await node(page, 'sb').boundingBox())!;
+      return box.x + box.width <= card.x;
     })
     .toBe(true);
+  expect((await node(page, 'sb').boundingBox())!.width).toBeCloseTo(before.width, 0);
 });
 
 test('hiding the sidebar gives its space to the diagram and keeps the text', async ({ page }) => {

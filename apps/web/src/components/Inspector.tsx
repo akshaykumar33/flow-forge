@@ -3,8 +3,9 @@
 import type { GraphModel, Inference, NodeMotion } from '@flowforge/core';
 import { isSymbol, takesIcon } from '@flowforge/core';
 import { serviceById } from '@flowforge/providers';
-import { Play, Trash, X } from '@phosphor-icons/react';
+import { Copy, Play, Trash, X } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
+import { duplicate } from '../arrange';
 import { change, removeSelection } from '../editing';
 import { NODE_MOTION_NAMES, SHAPE_LIST, sourceLabel } from '../shapes';
 import { useEditor } from '../store';
@@ -242,9 +243,14 @@ export function Inspector() {
         </Row>
       </dl>
 
-      <button type="button" className="button w-full" onClick={() => void removeSelection()}>
-        <Trash aria-hidden weight="duotone" className="size-4" /> Delete
-      </button>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className="button" onClick={() => void duplicate([node.id])}>
+          <Copy aria-hidden weight="duotone" className="size-4" /> Duplicate
+        </button>
+        <button type="button" className="button" onClick={() => void removeSelection()}>
+          <Trash aria-hidden weight="duotone" className="size-4" /> Delete
+        </button>
+      </div>
     </aside>
   );
 }

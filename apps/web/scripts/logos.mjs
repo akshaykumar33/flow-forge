@@ -186,11 +186,35 @@ const readIconify = (set) =>
 const MAX_LOGO = 40_000;
 
 /** Phosphor's duotone drawings, with the words people may search for. */
+/** Phosphor files an icon under several headings. It is shown under the first of these. */
+const ICON_SECTIONS = {
+  people: 'People',
+  'technology & development': 'Technology',
+  communications: 'Communication',
+  finances: 'Money',
+  commerce: 'Shopping',
+  office: 'Office',
+  media: 'Media',
+  'maps & travel': 'Places and travel',
+  'health & wellness': 'Health',
+  weather: 'Weather',
+  nature: 'Nature',
+  games: 'Games',
+  arrows: 'Arrows',
+  design: 'Design',
+  editor: 'Text and layout',
+  brands: 'Brands',
+  system: 'System',
+  objects: 'Objects',
+};
+
 export async function collectIcons() {
   const { icons } = await import('@phosphor-icons/core');
   const root = join(dirname(require.resolve('@phosphor-icons/core')), '..', 'assets', 'duotone');
   return icons.map(({ name, tags, categories }) => ({
     name,
+    section:
+      Object.entries(ICON_SECTIONS).find(([key]) => categories.includes(key))?.[1] ?? 'Objects',
     words: [...tags, ...categories].filter((w) => !w.startsWith('*')).join(' '),
     svg: readFileSync(join(root, `${name}-duotone.svg`), 'utf8'),
   }));

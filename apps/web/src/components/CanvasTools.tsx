@@ -1,36 +1,25 @@
 'use client';
 
-import type { Bend, GraphEdge, LineMotion } from '@flowforge/core';
-import { flattenOutline, type Box, type LayoutResult, type Point } from '@flowforge/layout';
+import { isSymbol, type Bend, type GraphEdge, type LineMotion } from '@flowforge/core';
+import {
+  flattenOutline,
+  routeEdges,
+  type Box,
+  type LayoutResult,
+  type Point,
+} from '@flowforge/layout';
 import { connectorPath } from '@flowforge/renderer';
 import { Trash } from '@phosphor-icons/react';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { change, getDragged, insert, removeSelection, STEP } from '../editing';
-import { distanceTo, pathData } from '../flow/geometry';
+import { resizeNode } from '../arrange';
+import { pathData } from '../flow/geometry';
+import { edgeAt, hit } from '../hit';
+import { groupsWithin, moveBy, regrouped, type Guide } from '../placing';
 import { LINE_MOTION_NAMES, sourceLabel } from '../shapes';
 import { useEditor } from '../store';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
-
-/** What a pointer is over, in diagram coordinates. */
-export function hit(layout: LayoutResult, { x, y }: Point): { nodeId?: string; groupId?: string } {
-  const over = (boxes: LayoutResult['nodes'] | LayoutResult['groups']) =>
-    Object.entries(boxes)
-      .filter(([, b]) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height)
-      // Groups contain each other; the smallest is the innermost.
-      .sort(([, a], [, b]) => a.width * a.height - b.width * b.height)[0]?.[0];
-  const nodeId = over(layout.nodes);
-  const groupId = over(layout.groups);
-  return { ...(nodeId !== undefined && { nodeId }), ...(groupId !== undefined && { groupId }) };
-}
-
-/** The connection within reach of a point, if any. */
-export function edgeAt(layout: LayoutResult, point: Point, reach: number): string | undefined {
-  return Object.entries(layout.edges)
-    .map(([id, { points }]) => ({ id, far: distanceTo(points, point) }))
-    .filter(({ far }) => far <= reach)
-    .sort((a, b) => a.far - b.far)[0]?.id;
-}
 
 /** How near a connection a library item must be dropped to land on it, in screen pixels. */
 export const DROP_REACH = 16;
@@ -59,19 +48,78 @@ const SIDES = [
   [0, 0.5],
 ] as const;
 
+/** Nodes on their way to another place. The source changes when they are dropped. */
+export interface Moving {
+  /** The drawing they are being moved in. */
+  layout: LayoutResult;
+  ids: readonly string[];
+  by: Point;
+  guides: readonly Guide[];
+}
+
+const CORNERS = [
+  [0, 0, 'nwse-resize'],
+  [1, 0, 'nesw-resize'],
+  [1, 1, 'nwse-resize'],
+  [0, 1, 'nesw-resize'],
+] as const;
+
 interface Props {
   layout: LayoutResult;
   zoom: number;
   /** While an item from the library is held over the canvas. */
   dropAt?: Point | undefined;
+  moving?: Moving | undefined;
   toDiagram(clientX: number, clientY: number): Point;
 }
 
 /** Tools that move and scale with the diagram: connection handles, drop targets, label typing. */
-export function DiagramTools({ layout, zoom, dropAt, toDiagram }: Props) {
-  const { model, selectedId, selectedEdgeId, renamingId, look, startRename } = useEditor();
+export function DiagramTools({ layout, zoom, dropAt, moving, toDiagram }: Props) {
+  const { model, selectedIds, selectedId, selectedEdgeId, renamingId, look, startRename } =
+    useEditor();
   const [link, setLink] = useState<{ from: string; to: Point; moved: boolean }>();
   const start = useRef({ x: 0, y: 0 });
+  const [sizing, setSizing] = useState<{ id: string; from: Box; box: Box }>();
+
+  const moved = useMemo(
+    () => (moving ? moveBy(layout, moving.ids, moving.by) : undefined),
+    [layout, moving],
+  );
+  // The connections of what is moving, drawn again for where it is now.
+  const live = useMemo(() => {
+    if (!moved || !model) return [];
+    const whole = groupsWithin(model, Object.keys(moved));
+    const touches = (id: string) => id in moved || whole.has(id);
+    const boxes = new Map<string, Box>(Object.entries({ ...layout.groups, ...layout.nodes }));
+    for (const id of whole) {
+      const group = boxes.get(id)!;
+      boxes.set(id, { ...group, x: group.x + moving!.by.x, y: group.y + moving!.by.y });
+    }
+    for (const [id, box] of Object.entries(moved)) boxes.set(id, box);
+    const edges = model.edges.filter((e) => touches(e.source) || touches(e.target));
+    const routes = routeEdges(edges, boxes, {
+      direction: model.direction,
+      obstacles: model.nodes.map((n) => n.id),
+      careful: false,
+    });
+    return edges.flatMap((e) => {
+      const points = routes.get(e.id)?.points;
+      return points && e.stroke !== 'invisible'
+        ? [
+            {
+              id: e.id,
+              d: pathData(flattenOutline(connectorPath(points, e.bend ?? look.connectors))),
+            },
+          ]
+        : [];
+    });
+  }, [moved, moving, model, layout, look.connectors]);
+  /** The group that a drop now would put the moving nodes in. */
+  const joining = useMemo(() => {
+    if (!moved || !model) return undefined;
+    const to = [...regrouped(model, layout, moved).values()].find((id) => id !== undefined);
+    return to === undefined ? undefined : layout.groups[to];
+  }, [moved, model, layout]);
 
   // Escape drops a half-drawn connection without also clearing the selection.
   useEffect(() => {
@@ -121,8 +169,39 @@ export function DiagramTools({ layout, zoom, dropAt, toDiagram }: Props) {
       return void insert(STEP, { from, groupId }, true);
     }
     const { nodeId, groupId } = hit(layout, link.to);
-    if (nodeId === undefined) return void insert(STEP, { from, groupId }, true);
+    if (nodeId === undefined) return void insert(STEP, { from, groupId, at: link.to }, true);
     if (nodeId !== from) void change({ type: 'connect', source: from, target: nodeId });
+  };
+
+  const beginSize = (e: PointerEvent<HTMLElement>, id: string, from: Box) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    start.current = { x: e.clientX, y: e.clientY };
+    setSizing({ id, from, box: from });
+  };
+  /** The corner under the pointer moves and the opposite one stays. */
+  const size = (e: PointerEvent<HTMLElement>, right: number, down: number) => {
+    e.stopPropagation();
+    if (!sizing) return;
+    const { from } = sizing;
+    const dx = (e.clientX - start.current.x) / zoom;
+    const dy = (e.clientY - start.current.y) / zoom;
+    const width = Math.max(32, from.width + (right ? dx : -dx));
+    const height = Math.max(24, from.height + (down ? dy : -dy));
+    const box = {
+      x: right ? from.x : from.x + from.width - width,
+      y: down ? from.y : from.y + from.height - height,
+      width,
+      height,
+    };
+    setSizing({ ...sizing, box });
+  };
+  const finishSize = (e: PointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    if (!sizing) return;
+    setSizing(undefined);
+    const { id, from, box } = sizing;
+    if (box.width !== from.width || box.height !== from.height) void resizeNode(id, box);
   };
 
   const origin = link && layout.nodes[link.from];
@@ -135,12 +214,54 @@ export function DiagramTools({ layout, zoom, dropAt, toDiagram }: Props) {
   return (
     <>
       {target && <Ring box={target} />}
+      {joining && <Ring box={joining} />}
+      {/* An offset ring, so a selected node never looks like one the flow has reached. */}
+      {(moving?.ids ?? selectedIds).map((id) => {
+        const at = (sizing?.id === id && sizing.box) || moved?.[id] || layout.nodes[id];
+        return (
+          at && (
+            <div
+              key={id}
+              data-testid="selection"
+              className="pointer-events-none absolute rounded-[11px]"
+              style={{
+                left: at.x - 5,
+                top: at.y - 5,
+                width: at.width + 10,
+                height: at.height + 10,
+                boxShadow: '0 0 0 2px var(--accent)',
+              }}
+            />
+          )
+        );
+      })}
       <svg
         aria-hidden
         className="pointer-events-none absolute left-0 top-0 overflow-visible"
         width={layout.width}
         height={layout.height}
       >
+        {live.map(({ id, d }) => (
+          <path
+            key={id}
+            data-testid="moving-edge"
+            d={d}
+            fill="none"
+            stroke="var(--muted)"
+            strokeWidth={1.5}
+          />
+        ))}
+        {moving?.guides.map(({ axis, at, from, to }) => (
+          <line
+            key={axis}
+            data-testid="guide"
+            {...(axis === 'x'
+              ? { x1: at, x2: at, y1: from - 16, y2: to + 16 }
+              : { y1: at, y2: at, x1: from - 16, x2: to + 16 })}
+            stroke="var(--accent)"
+            strokeWidth={1 / zoom}
+          />
+        ))}
         {edge && (
           <path
             data-testid="selected-edge"
@@ -169,6 +290,37 @@ export function DiagramTools({ layout, zoom, dropAt, toDiagram }: Props) {
       {box &&
         selectedId !== undefined &&
         renamingId === undefined &&
+        !moving &&
+        !link &&
+        !isSymbol(model?.nodes.find((n) => n.id === selectedId)?.shape ?? 'rectangle') &&
+        CORNERS.map(([right, down, cursor]) => {
+          const at = sizing?.box ?? box;
+          return (
+            <span
+              key={`${right}${down}`}
+              data-testid="resize-handle"
+              title="Drag to resize"
+              className="absolute grid size-5 touch-none place-items-center"
+              style={{
+                left: at.x + at.width * right + (right - 0.5) * 10,
+                top: at.y + at.height * down + (down - 0.5) * 10,
+                cursor,
+                transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+              }}
+              onPointerDown={(e) => beginSize(e, selectedId, box)}
+              onPointerMove={(e) => size(e, right, down)}
+              onPointerUp={finishSize}
+              onPointerCancel={() => setSizing(undefined)}
+            >
+              <span className="size-2 rounded-[2px] bg-raised shadow-[0_0_0_1.5px_var(--accent)]" />
+            </span>
+          );
+        })}
+      {box &&
+        selectedId !== undefined &&
+        renamingId === undefined &&
+        !moving &&
+        !sizing &&
         SIDES.map(([sx, sy], i) => (
           // The inspector's "Connect to" does the same from the keyboard.
           <span

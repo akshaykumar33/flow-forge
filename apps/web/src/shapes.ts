@@ -86,6 +86,49 @@ export const SHAPES: Readonly<Record<Drawable, string>> = {
   envelope: 'Envelope',
 };
 
+/** The library's sections. Together they hold every shape once. */
+export const SHAPE_SECTIONS: readonly (readonly [name: string, shapes: readonly Drawable[]])[] = [
+  [
+    'Basic',
+    [
+      ...(['rectangle', 'rounded', 'stadium', 'circle', 'ellipse', 'double-circle'] as const),
+      ...(['triangle', 'triangle-down', 'pentagon', 'hexagon', 'octagon', 'star'] as const),
+      ...(['plus', 'heart', 'trapezoid', 'trapezoid-alt', 'text'] as const),
+    ],
+  ],
+  [
+    'Flowchart',
+    [
+      ...(['diamond', 'start', 'stop', 'subroutine', 'processes', 'lined-process'] as const),
+      ...(['divided-process', 'tagged-process', 'parallelogram', 'parallelogram-alt'] as const),
+      ...(['manual-input', 'display', 'delay', 'loop-limit', 'fork', 'junction'] as const),
+      ...(['summary', 'collate', 'card', 'paper-tape'] as const),
+    ],
+  ],
+  [
+    'Data and files',
+    [
+      ...(['cylinder', 'lined-cylinder', 'horizontal-cylinder', 'data-store'] as const),
+      ...(['stored-data', 'internal-storage', 'bucket', 'folder', 'document'] as const),
+      ...(['documents', 'lined-document', 'tagged-document'] as const),
+    ],
+  ],
+  [
+    'People and systems',
+    [
+      ...(['person', 'cloud', 'server', 'browser', 'console', 'laptop', 'phone'] as const),
+      ...(['cube', 'gear', 'shield', 'house', 'envelope'] as const),
+    ],
+  ],
+  [
+    'Arrows and notes',
+    [
+      ...(['arrow-right', 'arrow-left', 'arrow-both', 'chevron', 'asymmetric', 'bolt'] as const),
+      ...(['bang', 'speech', 'ticket', 'comment', 'comment-right', 'comment-both'] as const),
+    ],
+  ],
+];
+
 export const SHAPE_LIST = Object.entries(SHAPES) as [Drawable, string][];
 export const shapeName = (shape: NodeShape) => (shape === 'unknown' ? 'Unknown' : SHAPES[shape]);
 

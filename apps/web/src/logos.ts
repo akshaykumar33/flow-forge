@@ -108,7 +108,7 @@ export interface CatalogEntry {
 }
 
 /** A general icon and the words that find it. */
-export type IconEntry = readonly [name: string, words: string];
+export type IconEntry = readonly [name: string, words: string, section: string];
 
 const FOLDERS: Readonly<Record<string, string>> = {
   ph: 'ph',

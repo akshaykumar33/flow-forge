@@ -15,7 +15,7 @@ mkdirSync(new URL('ph/', out));
 for (const { name, svg } of icons) writeFileSync(new URL(`ph/${name}.svg`, out), svg);
 writeFileSync(
   new URL('icons.json', out),
-  JSON.stringify(icons.map(({ name, words }) => [name, words])),
+  JSON.stringify(icons.map(({ name, words, section }) => [name, words, section])),
 );
 writeFileSync(
   new URL('NOTICE.txt', out),

@@ -2,11 +2,12 @@
 
 import { themes } from '@flowforge/renderer';
 import { Command } from 'cmdk';
-import { FilePlus, FolderOpen, Palette, Play } from '@phosphor-icons/react';
+import { FilePlus, FolderOpen, MagicWand, Palette, Play } from '@phosphor-icons/react';
 import { Dialog } from 'radix-ui';
 import { useEffect, type ReactNode } from 'react';
 import { EXPORTS, exportDiagram, pickFile } from '../actions';
 import { EXAMPLES } from '../examples';
+import { tidyUp } from '../arrange';
 import { useEditor } from '../store';
 import { Glyph, NodeGlyph } from '../ui/Glyph';
 import { THEME_ORDER } from '../ui/appearance';
@@ -93,6 +94,15 @@ export function CommandMenu() {
                 >
                   Play flow
                 </Item>
+                {model?.nodes.some((n) => n.position) && (
+                  <Item
+                    value="tidy up arrange automatic layout"
+                    icon={<MagicWand aria-hidden weight="duotone" />}
+                    onRun={() => void tidyUp()}
+                  >
+                    Tidy up
+                  </Item>
+                )}
                 <Item
                   value="new blank diagram"
                   icon={<FilePlus aria-hidden weight="duotone" />}
