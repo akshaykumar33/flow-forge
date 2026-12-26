@@ -8,7 +8,7 @@ import {
   type Box,
   type PathCommand,
 } from '@flowforge/layout';
-import { num } from './escape.js';
+import type { Pen } from './pen.js';
 
 /** Fill and stroke attribute strings, already validated by the caller. */
 export interface Paint {
@@ -18,57 +18,49 @@ export interface Paint {
   solid: string;
 }
 
-const d = (commands: readonly PathCommand[]) =>
-  commands.map(([op, ...at]) => `${op}${at.map(num).join(' ')}`).join('');
-
-const line = (x1: number, y1: number, x2: number, y2: number) =>
-  `M${num(x1)} ${num(y1)}L${num(x2)} ${num(y2)}`;
+const line = (x1: number, y1: number, x2: number, y2: number): PathCommand[] => [
+  ['M', x1, y1],
+  ['L', x2, y2],
+];
 
 /** SVG markup for a node outline filling `box`. */
-export function shapeMarkup(shape: NodeShape, box: Box, colours: Paint): string {
+export function shapeMarkup(shape: NodeShape, box: Box, colours: Paint, pen: Pen): string {
   const paint = `${colours.fill} ${colours.stroke}`;
   const outline = `fill="none" ${colours.stroke}`;
   const { x, y, width: w, height: h } = box;
   const path = (commands: readonly PathCommand[], attributes = paint) =>
-    `<path d="${d(commands)}Z" ${attributes}/>`;
+    pen.path(commands, attributes, true);
   const body = () => path(shapeOutline(shape, box));
   /** Open lines drawn on top of the shape. */
-  const lines = (...parts: string[]) => `<path d="${parts.join('')}" ${outline}/>`;
-  const rect = (rx: number, extra = '') =>
-    `<rect x="${num(x)}" y="${num(y)}" width="${num(w)}" height="${num(h)}" rx="${num(rx)}" ${paint}${extra}/>`;
+  const lines = (...parts: PathCommand[][]) => pen.path(parts.flat(), outline);
+  /** The visible half of a rim, curving down from the left edge. */
+  const rim = (at: number, rx: number, ry: number): PathCommand[] => [
+    ['M', cx - rx, at],
+    ...arc(cx, at, rx, ry, Math.PI, 0),
+  ];
   const [right, bottom, cx, cy] = [x + w, y + h, x + w / 2, y + h / 2];
 
   switch (shape) {
     case 'rectangle':
-      return rect(6);
+      return pen.rect(box, 6, paint);
     case 'rounded':
-      return rect(14);
+      return pen.rect(box, 14, paint);
     case 'stadium':
-      return rect(h / 2);
+      return pen.rect(box, h / 2, paint);
     case 'unknown':
-      return rect(6, ' stroke-dasharray="5 4"');
+      return pen.rect(box, 6, `${paint} stroke-dasharray="5 4"`);
     case 'subroutine':
       return (
-        rect(4) +
-        `<path d="M${num(x + 8)} ${num(y)}V${num(y + h)}M${num(x + w - 8)} ${num(y)}V${num(y + h)}" ${outline}/>`
+        pen.rect(box, 4, paint) +
+        lines(line(x + 8, y, x + 8, bottom), line(right - 8, y, right - 8, bottom))
       );
-    case 'cylinder': {
-      const ry = 8;
-      const sides =
-        `M${num(x)} ${num(y + ry)}` +
-        `A${num(w / 2)} ${ry} 0 0 1 ${num(x + w)} ${num(y + ry)}` +
-        `V${num(y + h - ry)}` +
-        `A${num(w / 2)} ${ry} 0 0 1 ${num(x)} ${num(y + h - ry)}Z`;
-      const rim = `M${num(x)} ${num(y + ry)}A${num(w / 2)} ${ry} 0 0 0 ${num(x + w)} ${num(y + ry)}`;
-      return `<path d="${sides}" ${paint}/><path d="${rim}" ${outline}/>`;
-    }
+    case 'cylinder':
+      return body() + lines(rim(y + 8, w / 2, 8));
     case 'circle':
-      return `<circle cx="${num(x + w / 2)}" cy="${num(y + h / 2)}" r="${num(Math.min(w, h) / 2)}" ${paint}/>`;
+      return pen.circle(cx, cy, Math.min(w, h) / 2, paint);
     case 'double-circle': {
-      const cx = num(x + w / 2);
-      const cy = num(y + h / 2);
       const r = Math.min(w, h) / 2;
-      return `<circle cx="${cx}" cy="${cy}" r="${num(r)}" ${paint}/><circle cx="${cx}" cy="${cy}" r="${num(r - 5)}" ${outline}/>`;
+      return pen.circle(cx, cy, r, paint) + pen.circle(cx, cy, r - 5, outline);
     }
     case 'document':
     case 'card':
@@ -129,36 +121,27 @@ export function shapeMarkup(shape: NodeShape, box: Box, colours: Paint): string 
     case 'horizontal-cylinder':
       return (
         body() +
-        lines(
-          `M${num(right - 9)} ${num(y)}`,
-          d(arc(right - 9, cy, 9, h / 2, -Math.PI / 2, (-3 * Math.PI) / 2)),
-        )
+        lines([
+          ['M', right - 9, y],
+          ...arc(right - 9, cy, 9, h / 2, -Math.PI / 2, (-3 * Math.PI) / 2),
+        ])
       );
     case 'lined-cylinder':
-      return (
-        body() +
-        [8, 15]
-          .map((rim) =>
-            lines(`M${num(x)} ${num(y + rim)}`, d(arc(cx, y + rim, w / 2, 8, Math.PI, 0))),
-          )
-          .join('')
-      );
+      return body() + lines(rim(y + 8, w / 2, 8), rim(y + 15, w / 2, 8));
     case 'bucket':
-      return body() + lines(`M${num(x)} ${num(y + 7)}`, d(arc(cx, y + 7, w / 2, 7, Math.PI, 0)));
+      return body() + lines(rim(y + 7, w / 2, 7));
     case 'browser':
       return (
         body() +
         lines(line(x, y + HEADER, right, y + HEADER)) +
-        [10, 18, 26]
-          .map((at) => `<circle cx="${num(x + at)}" cy="${num(y + 9)}" r="2" ${colours.solid}/>`)
-          .join('')
+        [10, 18, 26].map((at) => pen.circle(x + at, y + 9, 2, colours.solid)).join('')
       );
     case 'console':
       return (
         body() +
         lines(
           line(x, y + HEADER, right, y + HEADER),
-          `M${num(x + 9)} ${num(y + 5.5)}L${num(x + 13)} ${num(y + 9)}L${num(x + 9)} ${num(y + 12.5)}`,
+          [...line(x + 9, y + 5.5, x + 13, y + 9), ['L', x + 9, y + 12.5]],
           line(x + 16, y + 12.5, x + 22, y + 12.5),
         )
       );
@@ -168,17 +151,15 @@ export function shapeMarkup(shape: NodeShape, box: Box, colours: Paint): string 
     case 'comment-right':
     case 'comment-both':
       return lines(
-        shape === 'comment-right' ? '' : brace(x + 8, y, bottom, -1),
-        shape === 'comment' ? '' : brace(right - 8, y, bottom, 1),
+        shape === 'comment-right' ? [] : brace(x + 8, y, bottom, -1),
+        shape === 'comment' ? [] : brace(right - 8, y, bottom, 1),
       );
     case 'start':
     case 'junction':
     case 'fork':
       return path(shapeOutline(shape, box), colours.solid);
     case 'stop':
-      return (
-        body() + `<circle cx="${num(cx)}" cy="${num(cy)}" r="${num(w / 2 - 5)}" ${colours.solid}/>`
-      );
+      return body() + pen.circle(cx, cy, w / 2 - 5, colours.solid);
     case 'summary': {
       const r = (w / 2) * Math.SQRT1_2;
       return (
@@ -189,12 +170,16 @@ export function shapeMarkup(shape: NodeShape, box: Box, colours: Paint): string 
 }
 
 /** A curly brace from `top` to `bottom` whose point reaches 8 px towards `side`. */
-function brace(x: number, top: number, bottom: number, side: 1 | -1): string {
+function brace(x: number, top: number, bottom: number, side: 1 | -1): PathCommand[] {
   const middle = (top + bottom) / 2;
-  const [spine, open, point] = [x + side * 2, x - side * 4, x + side * 8].map(num);
-  return (
-    `M${open} ${num(top)}Q${spine} ${num(top)} ${spine} ${num(top + 6)}V${num(middle - 6)}` +
-    `Q${spine} ${num(middle)} ${point} ${num(middle)}Q${spine} ${num(middle)} ${spine} ${num(middle + 6)}` +
-    `V${num(bottom - 6)}Q${spine} ${num(bottom)} ${open} ${num(bottom)}`
-  );
+  const [spine, open, point] = [x + side * 2, x - side * 4, x + side * 8];
+  return [
+    ['M', open, top],
+    ['C', spine - side * 2, top, spine, top + 2, spine, top + 6],
+    ['L', spine, middle - 6],
+    ['C', spine, middle - 2, spine + side * 2, middle, point, middle],
+    ['C', spine + side * 2, middle, spine, middle + 2, spine, middle + 6],
+    ['L', spine, bottom - 6],
+    ['C', spine, bottom - 2, spine - side * 2, bottom, open, bottom],
+  ];
 }
