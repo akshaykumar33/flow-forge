@@ -17,6 +17,7 @@ export type ParseResult =
 export interface MermaidApi {
   initialize(config: Record<string, unknown>): void;
   parse(text: string): Promise<{ diagramType: string } | false>;
+  render(id: string, text: string): Promise<{ svg: string; diagramType: string }>;
   mermaidAPI: { getDiagramFromText(text: string): Promise<{ db: unknown }> };
 }
 
@@ -31,17 +32,63 @@ const FLOWCHART_TYPES = new Set(['flowchart', 'flowchart-v2', 'flowchart-elk']);
  * diagrams.
  */
 export function createParser(loadMermaid: () => Promise<MermaidApi>) {
+  return createMermaid(loadMermaid).parse;
+}
+
+/** `parse`, and `drawChart` for the kinds of diagram that only Mermaid can draw. */
+export function createMermaid(loadMermaid: () => Promise<MermaidApi>) {
   let mermaidPromise: Promise<MermaidApi> | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
-  return function parse(source: string, options: ParseOptions = {}): Promise<ParseResult> {
+  const next = <T>(use: (mermaid: MermaidApi) => Promise<T>): Promise<T> => {
     const run = async () => {
       mermaidPromise ??= loadMermaid();
-      return parseWith(await mermaidPromise, source, options);
+      return use(await mermaidPromise);
     };
     const result = queue.then(run, run);
     queue = result.catch(() => undefined);
     return result;
+  };
+  let drawings = 0;
+
+  return {
+    parse: (source: string, options: ParseOptions = {}): Promise<ParseResult> =>
+      next((mermaid) => parseWith(mermaid, source, options)),
+
+    /** Needs a real browser, because Mermaid measures text on the page. */
+    drawChart: (
+      source: string,
+      themeVariables: Record<string, unknown>,
+      config: Record<string, unknown> = {},
+    ): Promise<{ type: string; svg: string }> =>
+      next(async (mermaid) => {
+        mermaid.initialize({
+          ...config,
+          startOnLoad: false,
+          securityLevel: 'strict',
+          // What the text of a diagram may not change about how it is drawn.
+          secure: [
+            'secure',
+            'securityLevel',
+            'startOnLoad',
+            'maxTextSize',
+            'suppressErrorRendering',
+            'maxEdges',
+            'themeCSS',
+            'htmlLabels',
+          ],
+          suppressErrorRendering: true,
+          theme: 'base',
+          themeVariables,
+          fontFamily: themeVariables['fontFamily'],
+          // HTML inside SVG is removed when it is sanitised, and other programs cannot show it.
+          htmlLabels: false,
+          flowchart: { htmlLabels: false },
+          class: { htmlLabels: false },
+        });
+        const { svg, diagramType } = await mermaid.render(`ff-chart-${++drawings}`, source);
+        return { type: diagramType, svg };
+      }),
   };
 }
 
