@@ -16,15 +16,15 @@ import {
 import { connectorPath } from './connectors.js';
 import { color, escapeXml, num } from './escape.js';
 import { isDark, nodeColours, type Look } from './look.js';
+import { lineMotion, motionStyle, nodeMotion } from './motion.js';
 import { pathData, PRINT, roughen, SKETCH } from './pen.js';
 import { shapeMarkup } from './shapes.js';
 import { themes, type Theme, type ThemeId } from './themes.js';
 
 export interface RenderOptions extends Partial<Look> {
   /**
-   * Adds light that runs along every connection, in the direction of its arrow. It is CSS inside
-   * the file, so it also plays where an SVG is shown as an image. People who asked their system
-   * for less motion, and programs without animation, see the still diagram.
+   * Also moves every connection that has a direction and no motion of its own. Motion the diagram
+   * itself asks for is always drawn.
    */
   animate?: boolean;
   /** A built-in theme id or a full custom theme. Default `enterprise-light`. */
@@ -81,7 +81,9 @@ export function renderSvg(
     `<title id="${prefix}-title">${escapeXml(title)}</title>`,
     `<desc id="${prefix}-desc">${escapeXml(describe(model))}</desc>`,
     `<defs>${markers(prefix, theme)}</defs>`,
-    ...(options.animate ? [flowStyle(prefix)] : []),
+    ...(options.animate || [...model.nodes, ...model.edges].some((x) => x.motion)
+      ? [motionStyle(prefix)]
+      : []),
     `<rect width="100%" height="100%" fill="${theme.background}"/>`,
   );
 
@@ -117,13 +119,16 @@ export function renderSvg(
     if (edge.stroke === 'invisible') continue;
     const route = layout.edges[edge.id]!;
     if (route.points.length < 2) continue;
-    const line = connectorPath(route.points, options.connectors);
+    const line = connectorPath(route.points, edge.bend ?? options.connectors);
     const heads = markerRefs(edge, prefix);
+    // Lines without one clear direction stay still unless asked by name.
+    const directed = (edge.arrowStart === 'none') !== (edge.arrowEnd === 'none');
+    const motion = edge.motion ?? (options.animate && directed ? 'flow' : undefined);
     out.push(
       `<g data-edge-id="${escapeXml(edge.id)}">`,
       // One pass even when sketched: two would give every line two arrowheads.
       `<path d="${pathData(pen === SKETCH ? roughen(line, false, 0) : line)}" stroke="${theme.edge}" ${strokeStyle(edge, theme)}${heads}/>`,
-      ...(options.animate ? [flowLines(edge, pathData(line), prefix, theme, heads)] : []),
+      ...(motion ? [lineMotion(motion, edge, line, prefix, theme, heads)] : []),
       '</g>',
     );
   }
@@ -156,6 +161,7 @@ export function renderSvg(
     const width = theme.strokeWidth * (options.fill === 'outline' ? 1.4 : 1);
     return {
       fill: `fill="${colours.fill}"`,
+      tone: colours.tone,
       solid: `fill="${colours.tone}"`,
       stroke: `stroke="${colours.stroke}" stroke-width="${num(width)}"`,
       // Notes have no fill, so their words sit on the canvas.
@@ -176,24 +182,32 @@ export function renderSvg(
     out.push(
       `<g data-node-id="${escapeXml(node.id)}">`,
       `<title>${escapeXml(node.label)}</title>`,
-      ...(options.finish === 'shadow' && takesIcon(node.shape) && !isSymbol(node.shape)
-        ? [shadow(pathData(shapeOutline(node.shape, box)), theme)]
-        : []),
-      shapeMarkup(node.shape, box, paint, pen),
-      ...(icon && box.icon ? [iconImage(icon, box.icon)].filter(Boolean) : []),
-      ...(box.lines.length > 0
-        ? [
-            textBlock(
-              box.lines,
-              box.x + box.width / 2 + offset.x,
-              textCy,
-              nodeFont,
-              paint.text,
-              'middle',
-              true,
-            ),
-          ]
-        : []),
+      nodeMotion(
+        node.motion,
+        shapeOutline(node.shape, box),
+        paint.tone,
+        prefix,
+        [
+          ...(options.finish === 'shadow' && takesIcon(node.shape) && !isSymbol(node.shape)
+            ? [shadow(pathData(shapeOutline(node.shape, box)), theme)]
+            : []),
+          shapeMarkup(node.shape, box, paint, pen),
+          ...(icon && box.icon ? [iconImage(icon, box.icon)].filter(Boolean) : []),
+          ...(box.lines.length > 0
+            ? [
+                textBlock(
+                  box.lines,
+                  box.x + box.width / 2 + offset.x,
+                  textCy,
+                  nodeFont,
+                  paint.text,
+                  'middle',
+                  true,
+                ),
+              ]
+            : []),
+        ].join('\n'),
+      ),
       '</g>',
     );
   }
@@ -212,34 +226,6 @@ function shadow(d: string, theme: Theme): string {
       `<path d="${d}Z" fill="#000000" fill-opacity="${opacity}" transform="translate(0 ${y})"/>`,
   );
   return `<g class="ff-shadow">${copies.join('')}</g>`;
-}
-
-const DASH = [8, 16] as const;
-
-function flowStyle(prefix: string): string {
-  const period = DASH[0] + DASH[1];
-  return (
-    `<style>@media (prefers-reduced-motion:no-preference){` +
-    `.${prefix}-flow{opacity:1;animation:${prefix}-flow 1s linear infinite}` +
-    `.${prefix}-flow-back{animation-direction:reverse}}` +
-    `@keyframes ${prefix}-flow{to{stroke-dashoffset:-${period}}}</style>`
-  );
-}
-
-/** Invisible until the style above shows it. Lines without one clear direction stay still. */
-function flowLines(
-  edge: GraphEdge,
-  d: string,
-  prefix: string,
-  theme: Theme,
-  heads: string,
-): string {
-  if ((edge.arrowStart === 'none') === (edge.arrowEnd === 'none')) return '';
-  const back = edge.arrowEnd === 'none' ? ` ${prefix}-flow-back` : '';
-  const layer = (width: number, strength: number, extra = '') =>
-    `<path class="${prefix}-flow${back}" d="${d}" opacity="0" stroke="${theme.accent}" stroke-opacity="${strength}" stroke-width="${num(width)}" stroke-linecap="round" stroke-dasharray="${DASH.join(' ')}"${extra}/>`;
-  // The heads are drawn again so the light passes behind them.
-  return layer(theme.strokeWidth * 5, 0.2) + layer(theme.strokeWidth * 1.8, 1, heads);
 }
 
 function resolveTheme(theme: ThemeId | Theme | undefined): Theme {
@@ -312,7 +298,10 @@ function textBlock(
   return `<text font-size="${font.fontSize}" font-weight="${font.fontWeight}" fill="${fill}" text-anchor="${anchor}">${tspans}</text>`;
 }
 
-function strokeStyle(edge: GraphEdge, theme: Theme): string {
+export function strokeStyle(
+  edge: Pick<GraphEdge, 'stroke'>,
+  theme: Pick<Theme, 'strokeWidth'>,
+): string {
   switch (edge.stroke) {
     case 'thick':
       return `stroke-width="${num(theme.strokeWidth * 2.4)}"`;
@@ -323,7 +312,10 @@ function strokeStyle(edge: GraphEdge, theme: Theme): string {
   }
 }
 
-function markerRefs(edge: GraphEdge, prefix: string): string {
+export function markerRefs(
+  edge: Pick<GraphEdge, 'arrowStart' | 'arrowEnd'>,
+  prefix: string,
+): string {
   return (
     (edge.arrowEnd === 'none' ? '' : ` marker-end="url(#${prefix}-${edge.arrowEnd})"`) +
     (edge.arrowStart === 'none' ? '' : ` marker-start="url(#${prefix}-${edge.arrowStart}-start)"`)
@@ -335,7 +327,10 @@ function markerRefs(edge: GraphEdge, prefix: string): string {
  * `auto-start-reverse` would need only one, but resvg, older Inkscape and many PDF converters
  * ignore it and draw every head pointing right, so start markers carry a mirrored shape instead.
  */
-function markers(prefix: string, theme: Theme): string {
+export function markers(
+  prefix: string,
+  theme: Pick<Theme, 'strokeWidth' | 'edge' | 'background'>,
+): string {
   // Scaled to the line so heads stay readable: 12px at the default 1.25px stroke, larger for the
   // heavier high-contrast lines. Fixed 8px heads were barely visible in rendered output.
   const size = num(Math.max(12, theme.strokeWidth * 8));

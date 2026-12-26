@@ -145,6 +145,6 @@ describe('animate', () => {
       ...model,
       edges: model.edges.map((e) => ({ ...e, arrowStart: 'arrow', arrowEnd: 'none' })),
     };
-    expect(renderSvg(flipped, layout, { animate: true })).toContain('ff-flow-back');
+    expect(renderSvg(flipped, layout, { animate: true })).toContain('class="ff-flow ff-back"');
   });
 });
