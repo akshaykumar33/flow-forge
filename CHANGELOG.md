@@ -22,7 +22,14 @@ All notable changes to FlowForge are recorded here. The format follows
   selected node to connect it, double-click to rename, and press Delete to remove. Click a connection
   to label or restyle it. The inspector does the same from the keyboard. Every change is written into
   the Mermaid source and can be undone.
-- Insert panel: all 53 shapes and 1,717 product logos, with search.
+- Insert panel: one search over 73 shapes, 25 kinds of line, 11 animations, 1,512 general icons and
+  3,135 product logos (ADR-0015). Click a line or an animation to change the selected connection, or
+  drop it on any connection.
+- 20 shapes Mermaid does not have, such as star, server, cube and speech bubble. In source they are a
+  class, so other Mermaid tools show a plain box.
+- Animations for single connections (flow, running dots, comet, pulse) and nodes (pulse, glow, moving
+  border, float, shake, blink). They stay still for people who asked for less motion, and in PNGs.
+- Any node can have any icon or logo, chosen from the inspector.
 - `editSource` in `@flowforge/parser` makes one change in Mermaid text and keeps the rest as written.
 
 ### Changed
