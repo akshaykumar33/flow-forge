@@ -12,9 +12,16 @@ All notable changes to FlowForge are recorded here. The format follows
   and terminal windows, people, folders, notes, delays, start and stop points and more. They work
   in the editor, the CLI and Mermaid export (ADR-0012).
 - An order handling example that uses them.
+- Looks, in the theme menu and the CLI (ADR-0013): sharp, rounded or curved lines
+  (`--connectors`), plain, soft, bold or outline colours (`--fill`), and a flat, shadow or
+  hand-drawn finish (`--finish`).
+- Moving connections: light runs along the arrows in the editor, and in SVG files exported with
+  "Animated SVG" or `flowforge render --animate`. It plays where the SVG is shown as an image, and
+  stays still for people who asked for less motion.
 
 ### Changed
 
+- The editor draws rounded lines by default. The CLI still draws sharp ones.
 - Arrows end on the shape itself. They used to stop beside the sloping sides of diamonds,
   hexagons and similar shapes.
 - `NodeShape` in `@flowforge/core` has new values. Code that switches over every shape needs to
