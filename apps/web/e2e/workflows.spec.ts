@@ -37,6 +37,22 @@ test('import, transform, inspect and export, end to end', async ({ page }) => {
   await expect(node(page, 'web')).toContainText('Web Shop');
 });
 
+test('dropdowns work from the keyboard and choose a group', async ({ page }) => {
+  await tab(page, 'Naming').click();
+  await page.getByRole('combobox', { name: 'Style' }).click();
+  await page.getByRole('option', { name: 'UPPER CASE' }).click();
+  await expect(page.getByRole('combobox', { name: 'Style' })).toHaveText('UPPER CASE');
+  const scope = page.getByRole('combobox', { name: 'Apply to' });
+  await scope.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('option', { name: 'Every node' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('option', { name: /^Inside / }).first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(scope).toHaveText(/^Inside /);
+  await expect(scope).toBeFocused();
+});
+
 test('a naming rule that cannot apply explains itself', async ({ page }) => {
   await tab(page, 'Naming').click();
   await page.getByLabel('Pattern', { exact: true }).fill('{nope}-{label}');

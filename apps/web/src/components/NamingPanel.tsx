@@ -9,6 +9,7 @@ import {
 } from '@flowforge/transforms';
 import { useMemo, useRef, useState } from 'react';
 import { useEditor } from '../store';
+import { Select } from '../ui/Select';
 
 const CASES: Record<LabelCase, string> = {
   preserve: 'As written',
@@ -17,6 +18,9 @@ const CASES: Record<LabelCase, string> = {
   title: 'Title Case',
   upper: 'UPPER CASE',
 };
+
+/** A dropdown cannot hold an empty value; group options start with `group:`. */
+const EVERY_NODE = 'every';
 
 const DEFAULT_PROFILE: NamingProfile = { template: '{env}-{label}', case: 'kebab', env: 'prod' };
 
@@ -135,38 +139,37 @@ export function NamingPanel() {
               </label>
             ),
           )}
-          <label className={labelClass}>
+          <div className={labelClass}>
             Style
-            <select
-              className={fieldClass}
+            <Select
+              label="Style"
               value={draft.case ?? 'preserve'}
-              onChange={(e) => setDraft({ ...draft, case: e.target.value as LabelCase })}
-            >
-              {Object.entries(CASES).map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClass}>
+              options={Object.entries(CASES).map(([value, name]) => ({ value, name }))}
+              onChange={(value) => setDraft({ ...draft, case: value as LabelCase })}
+            />
+          </div>
+          <div className={labelClass}>
             Apply to
-            <select
-              className={fieldClass}
-              value={draft.groupIds?.[0] ?? ''}
-              onChange={(e) => {
+            <Select
+              label="Apply to"
+              value={draft.groupIds?.[0] === undefined ? EVERY_NODE : `group:${draft.groupIds[0]}`}
+              options={[
+                { value: EVERY_NODE, name: 'Every node' },
+                ...(baseModel?.groups ?? []).map((g) => ({
+                  value: `group:${g.id}`,
+                  name: `Inside ${g.label}`,
+                })),
+              ]}
+              onChange={(value) => {
                 const { groupIds: _all, ...rest } = draft;
-                setDraft(e.target.value ? { ...rest, groupIds: [e.target.value] } : rest);
+                setDraft(
+                  value === EVERY_NODE
+                    ? rest
+                    : { ...rest, groupIds: [value.slice('group:'.length)] },
+                );
               }}
-            >
-              <option value="">Every node</option>
-              {baseModel?.groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  Inside {g.label}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
         </div>
 
         <div className="flex gap-2">
