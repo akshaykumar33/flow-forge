@@ -4,7 +4,7 @@ import { inspect } from './commands/inspect.js';
 import { render } from './commands/render.js';
 import { transform } from './commands/transform.js';
 import { validate } from './commands/validate.js';
-import { themes } from '@flowforge/renderer';
+import { CONNECTORS, FILLS, FINISHES, themes } from '@flowforge/renderer';
 import { CliError, EXIT, nodeIo, type CliIo } from './io.js';
 
 export { EXIT, MAX_INPUT_BYTES, nodeIo, type CliIo } from './io.js';
@@ -46,6 +46,10 @@ Transform options
 Render options
   --theme <t>              ${Object.keys(themes).join(' | ')}
                            (default: enterprise-light)
+  --connectors <c>         ${CONNECTORS.join(' | ')} (default: sharp)
+  --fill <f>               ${FILLS.join(' | ')} (default: plain)
+  --finish <f>             ${FINISHES.join(' | ')} (default: flat)
+  --animate                Light runs along the arrows (SVG only; still where motion is reduced)
   --format <f>             svg (default) | png (needs -o)
   --scale <n>              PNG pixel density, 0.25 to 8 (default 2)
   --icon-pack <p>:<dir>    Official icon pack you downloaded, e.g. aws:./Asset-Package
@@ -66,6 +70,10 @@ const OPTIONS = {
   version: { type: 'boolean', default: false },
   tidy: { type: 'boolean', default: false },
   recognize: { type: 'boolean', default: false },
+  animate: { type: 'boolean', default: false },
+  connectors: { type: 'string' },
+  fill: { type: 'string' },
+  finish: { type: 'string' },
   provider: { type: 'string' },
   template: { type: 'string' },
   case: { type: 'string' },
@@ -104,7 +112,18 @@ const COMMAND_OPTIONS: Record<string, readonly OptionName[]> = {
     'output',
     'force',
   ],
-  render: ['theme', 'format', 'scale', 'icon-pack', 'output', 'force'],
+  render: [
+    'theme',
+    'connectors',
+    'fill',
+    'finish',
+    'animate',
+    'format',
+    'scale',
+    'icon-pack',
+    'output',
+    'force',
+  ],
 };
 
 /** Runs the CLI and returns its exit code. Never calls `process.exit`, so it is testable. */
@@ -197,6 +216,10 @@ async function dispatch(argv: readonly string[], io: CliIo): Promise<number> {
         ...global,
         format: values.format ?? 'svg',
         theme: values.theme,
+        connectors: values.connectors,
+        fill: values.fill,
+        finish: values.finish,
+        animate: values.animate,
         scale: values.scale,
         iconPack: values['icon-pack'],
         output: values.output,

@@ -300,6 +300,20 @@ describe('render', () => {
     expect(h.out()).toContain('</svg>');
   });
 
+  it('draws other looks and animates, but not into a PNG', async () => {
+    const h = harness({ 'a.mmd': BASIC });
+    const look = ['--connectors', 'curved', '--fill', 'solid', '--finish', 'sketch'];
+    expect(await run(['render', 'a.mmd', '--theme', 'clay', ...look, '--animate'], h.io)).toBe(
+      EXIT.ok,
+    );
+    expect(h.out()).toContain('Patrick Hand');
+    expect(h.out()).toContain('ff-flow');
+    expect(await run(['render', 'a.mmd', '--fill', 'neon'], h.io)).toBe(EXIT.usage);
+    expect(h.err()).toContain('--fill must be one of plain, tint, solid, outline; got "neon"');
+    const png = ['render', 'a.mmd', '--animate', '--format', 'png', '-o', 'a.png'];
+    expect(await run(png, h.io)).toBe(EXIT.usage);
+  });
+
   it('rejects unknown themes, formats and misplaced flags', async () => {
     const h = harness({ 'a.mmd': BASIC });
     expect(await run(['render', 'a.mmd', '--theme', 'neon'], h.io)).toBe(EXIT.usage);
