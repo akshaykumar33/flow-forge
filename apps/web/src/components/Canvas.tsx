@@ -86,6 +86,9 @@ interface Press {
   adding: boolean;
   /** Pressed with the right button: a menu, unless it moves. */
   right: boolean;
+  target: EventTarget;
+  /** The menu was asked for while the button is still down, as Linux and macOS do. */
+  menu?: boolean;
   nodeId?: string;
 }
 
@@ -361,6 +364,7 @@ export function Canvas() {
       ids,
       adding,
       right: e.button === 2,
+      target: e.target,
       ...(nodeId !== undefined && { nodeId }),
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -426,7 +430,20 @@ export function Canvas() {
       } else if (press.does === 'move' && carried) void settle(carried, e.altKey);
       return;
     }
-    if (press.right) return;
+    if (press.right) {
+      if (!press.menu) return;
+      const { clientX, clientY } = e;
+      press.target.dispatchEvent(
+        new window.MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX,
+          clientY,
+        }),
+      );
+      return;
+    }
     // A click: select what was pressed, or clear the selection.
     if (press.adding && press.ids.length > 0) {
       // Not the first half of a double-click.
@@ -625,6 +642,12 @@ export function Canvas() {
 
   /** The menu is about what was pressed, so that is selected first. */
   const onContextMenu = (e: MouseEvent<HTMLDivElement>) => {
+    // Until the button is let go, this may still turn into moving the view.
+    if (drag.current?.right) {
+      drag.current.menu = true;
+      e.preventDefault();
+      return;
+    }
     if (rightPanned.current) {
       rightPanned.current = false;
       e.preventDefault();
