@@ -22,6 +22,15 @@ All notable changes to FlowForge are recorded here. The format follows
   selected node to connect it, double-click to rename, and press Delete to remove. Click a connection
   to label or restyle it. The inspector does the same from the keyboard. Every change is written into
   the Mermaid source and can be undone.
+- Drag any box and it stays there, while nothing else moves (ADR-0016). Lines follow, boxes line up
+  with their neighbours, and a box dropped in a group joins it. Drag a group by its title. "Tidy up"
+  brings automatic layout back.
+- Select several boxes with Shift-click, a frame (Shift-drag) or Ctrl+A, then move, align, space
+  out, duplicate or delete them together.
+- Duplicate (Ctrl+D, or Alt-drag), copy, cut and paste. What is copied is Mermaid text, and Mermaid
+  from anywhere else can be pasted in.
+- Resize a box by its corners, move it with the arrow keys, and right-click for a menu.
+- The shapes, lines, motions and icons in the library are sorted into sections.
 - Insert panel: one search over 73 shapes, 25 kinds of line, 11 animations, 1,512 general icons and
   3,135 product logos (ADR-0015). Click a line or an animation to change the selected connection, or
   drop it on any connection.
