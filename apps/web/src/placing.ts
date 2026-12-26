@@ -65,6 +65,42 @@ export function around(boxes: readonly Box[]): Box {
   };
 }
 
+/** Space between what is copied and its copy. */
+const GAP = 28;
+
+/**
+ * The nearest move that takes boxes clear of everything in the drawing: across their short side
+ * first, so that a row is copied below itself and a column beside itself.
+ */
+export function clear(boxes: readonly Box[], taken: readonly Box[]): Point {
+  const { width, height } = around(boxes);
+  const [down, right] = [
+    { x: 0, y: height + GAP },
+    { x: width + GAP, y: 0 },
+  ];
+  const ways = width >= height ? [down, right] : [right, down];
+  const free = ({ x, y }: Point) =>
+    boxes.every((b) =>
+      taken.every(
+        (t) =>
+          b.x + x >= t.x + t.width + GAP / 2 ||
+          b.x + x + b.width + GAP / 2 <= t.x ||
+          b.y + y >= t.y + t.height + GAP / 2 ||
+          b.y + y + b.height + GAP / 2 <= t.y,
+      ),
+    );
+  for (let far = 1; far < 50; far++) {
+    for (const sign of [1, -1]) {
+      for (const way of ways) {
+        // Adding 0 turns -0 into 0.
+        const by = { x: way.x * far * sign + 0, y: way.y * far * sign + 0 };
+        if (free(by)) return by;
+      }
+    }
+  }
+  return ways[0]!;
+}
+
 export function aligned(layout: LayoutResult, ids: readonly string[], how: Alignment): Boxes {
   const chosen = pick(layout, ids);
   const all = around(chosen.map(([, b]) => b));

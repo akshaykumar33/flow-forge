@@ -1,8 +1,17 @@
 import type { GraphModel, GraphNode } from '@flowforge/core';
 import type { Box, LayoutResult } from '@flowforge/layout';
 import { describe, expect, it } from 'vitest';
-import { titleAt } from '../src/hit';
-import { aligned, distributed, membersOf, moveBy, pins, regrouped, snap } from '../src/placing';
+import { titleAt, within } from '../src/hit';
+import {
+  aligned,
+  clear,
+  distributed,
+  membersOf,
+  moveBy,
+  pins,
+  regrouped,
+  snap,
+} from '../src/placing';
 import { SHAPE_LIST, SHAPE_SECTIONS } from '../src/shapes';
 
 const box = (x: number, y: number, width = 100, height = 50): Box => ({ x, y, width, height });
@@ -88,4 +97,28 @@ describe('placing', () => {
 it('has every shape in one section of the library', () => {
   const listed = SHAPE_SECTIONS.flatMap(([, shapes]) => shapes);
   expect([...listed].sort()).toEqual(SHAPE_LIST.map(([shape]) => shape).sort());
+});
+
+describe('making room for copies', () => {
+  const row = [box(0, 0), box(200, 0)];
+  it('puts a row below itself and a column beside itself', () => {
+    expect(clear(row, row)).toEqual({ x: 0, y: 78 });
+    const column = [box(0, 0), box(0, 200)];
+    expect(clear(column, column)).toEqual({ x: 128, y: 0 });
+  });
+  it('goes past whatever is already there', () => {
+    expect(clear(row, [...row, box(0, 78), box(320, 0)])).toEqual({ x: 0, y: -78 });
+    expect(clear(row, [...row, box(0, 78), box(320, 0), box(0, -78), box(-120, 0)])).toEqual({
+      x: 0,
+      y: 156,
+    });
+  });
+});
+
+describe('selecting an area', () => {
+  it('takes every node the frame touches, whichever corner it was drawn from', () => {
+    expect(within(layout, { x: 0, y: 0 }, { x: 230, y: 70 })).toEqual(['a', 'b']);
+    expect(within(layout, { x: 230, y: 70 }, { x: 0, y: 0 })).toEqual(['a', 'b']);
+    expect(within(layout, { x: 130, y: 0 }, { x: 210, y: 300 })).toEqual([]);
+  });
 });

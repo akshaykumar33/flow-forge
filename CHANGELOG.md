@@ -25,8 +25,14 @@ All notable changes to FlowForge are recorded here. The format follows
 - Drag any box and it stays there, while nothing else moves (ADR-0016). Lines follow, boxes line up
   with their neighbours, and a box dropped in a group joins it. Drag a group by its title. "Tidy up"
   brings automatic layout back.
-- Select several boxes with Shift-click, a frame (Shift-drag) or Ctrl+A, then move, align, space
-  out, duplicate or delete them together.
+- Select an area by dragging over the empty canvas; what it takes lights up as you go. Shift adds to
+  the selection and Alt+Shift takes away from it. Shift-click and Ctrl+A work too. Then move, align,
+  space out, duplicate or delete everything together.
+- Copies land in free space next to the original instead of on top of it.
+- Click a general icon to put it on the selected box, or drop it on any box. FlowForge says so when
+  icons cannot load.
+- Move the view with the space bar, the right or middle mouse button, or the new hand tool (H; V goes
+  back to selecting). On a touch screen a finger still moves the view until you pick Select.
 - Duplicate (Ctrl+D, or Alt-drag), copy, cut and paste. What is copied is Mermaid text, and Mermaid
   from anywhere else can be pasted in.
 - Resize a box by its corners, move it with the arrow keys, and right-click for a menu.

@@ -30,6 +30,18 @@ async function drag(page: Page, id: string, dx: number, dy: number, key?: string
   if (key) await page.keyboard.up(key);
   return from;
 }
+/** Drags over the empty canvas, from above one node to below another. */
+async function frame(page: Page, first: string, last: string, keys: string[] = []) {
+  const [a, b] = [await boxOf(page, first), await boxOf(page, last)];
+  for (const key of keys) await page.keyboard.down(key);
+  await page.mouse.move(a.x - 15, a.y - 60);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height + 40, { steps: 5 });
+  await expect(page.getByTestId('frame')).toBeVisible();
+  await page.mouse.up();
+  for (const key of keys) await page.keyboard.up(key);
+  await expect(page.getByTestId('frame')).toHaveCount(0);
+}
 const bar = (page: Page) => page.getByRole('group', { name: 'Selection' });
 const count = (page: Page) => canvas(page).locator('.ff-nodes [data-node-id]');
 
@@ -85,6 +97,8 @@ test('duplicates, copies, pastes and deletes', async ({ page }) => {
   await page.keyboard.press('Delete');
   await expect(count(page)).toHaveCount(8);
 
+  // The view slid to show what is selected; this brings the far side back.
+  await page.getByRole('button', { name: 'Fit diagram to view' }).click();
   await node(page, 'user').click();
   await page.keyboard.press('ControlOrMeta+c');
   await page.keyboard.press('ControlOrMeta+v');
@@ -115,21 +129,69 @@ test('selects several and works on them together', async ({ page }) => {
 
   await page.keyboard.press('ControlOrMeta+a');
   await expect(bar(page)).toContainText('7 selected');
-  await bar(page).getByRole('button', { name: 'Delete selection' }).click();
+  await bar(page).getByRole('button', { name: 'Delete' }).click();
   await expect(count(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(count(page)).toHaveCount(7);
 });
 
 test('draws a frame around boxes to select them', async ({ page }) => {
-  const [a, b] = [await boxOf(page, 'user'), await boxOf(page, 'fd')];
-  await page.keyboard.down('Shift');
-  await page.mouse.move(a.x - 15, a.y - 60);
-  await page.mouse.down();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height + 40, { steps: 5 });
-  await expect(page.getByTestId('frame')).toBeVisible();
-  await page.mouse.up();
-  await page.keyboard.up('Shift');
+  await frame(page, 'user', 'fd');
+  await expect(bar(page)).toContainText('2 selected');
+  // A new frame replaces the selection, Shift adds to it and Alt+Shift takes away.
+  await frame(page, 'fd', 'fd');
+  await expect(bar(page)).toHaveCount(0);
+  await expect(page.getByTestId('selection')).toHaveCount(1);
+  await frame(page, 'user', 'user', ['Shift']);
+  await expect(bar(page)).toContainText('2 selected');
+  await frame(page, 'user', 'user', ['Shift', 'Alt']);
+  await expect(page.getByTestId('selection')).toHaveCount(1);
+});
+
+test('duplicates and removes an area', async ({ page }) => {
+  const edges = canvas(page).locator('.ff-edges [data-edge-id]');
+  const before = await edges.count();
+  await frame(page, 'user', 'fd');
+  await bar(page).getByRole('button', { name: 'Duplicate' }).click();
+  await expect(count(page)).toHaveCount(9);
+  // Copies land in free space, not on top of the originals.
+  await expect(page.getByText(/overlap/)).toHaveCount(0);
+  // The connection between them is copied too, and the copies are what is selected.
+  await expect(edges).toHaveCount(before + 1);
+  await expect(bar(page)).toContainText('2 selected');
+  await bar(page).getByRole('button', { name: 'Delete' }).click();
+  await expect(count(page)).toHaveCount(7);
+  await frame(page, 'user', 'fd');
+  await page.keyboard.press('Delete');
+  await expect(count(page)).toHaveCount(5);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(count(page)).toHaveCount(7);
+});
+
+test('moves the view with the space bar, other buttons and the hand', async ({ page }) => {
+  const empty = (await canvas(page).boundingBox())!;
+  const pan = async (button: 'left' | 'right' | 'middle') => {
+    const from = centre(await boxOf(page, 'user'));
+    await page.mouse.move(empty.x + 300, empty.y + 120);
+    await page.mouse.down({ button });
+    await page.mouse.move(empty.x + 300, empty.y + 160, { steps: 4 });
+    await expect(page.getByTestId('frame')).toHaveCount(0);
+    await page.mouse.up({ button });
+    await expectAt(page, 'user', from.x, from.y + 40);
+  };
+  await page.keyboard.down('Space');
+  await pan('left');
+  await page.keyboard.up('Space');
+  await pan('middle');
+  await pan('right');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await page.keyboard.press('h');
+  await expect(page.getByRole('button', { name: /^Hand/ })).toHaveAttribute('aria-pressed', 'true');
+  await pan('left');
+  // Nothing was moved in the diagram itself.
+  await expect(page.getByRole('button', { name: /Tidy up/ })).toHaveCount(0);
+  await page.keyboard.press('v');
+  await frame(page, 'user', 'fd');
   await expect(bar(page)).toContainText('2 selected');
 });
 
