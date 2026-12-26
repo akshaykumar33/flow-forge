@@ -9,6 +9,8 @@ provider-aware architecture diagrams.
 > The editor can play a diagram's flow; behaviour simulation does not exist yet. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for
 > exactly what works.
 
+**Try it:** <https://flow-forge-two-eta.vercel.app>. Diagrams stay in your browser.
+
 ## What works today
 
 - Parse `flowchart` / `graph` source into a renderer-independent model: nodes, edges, nested
