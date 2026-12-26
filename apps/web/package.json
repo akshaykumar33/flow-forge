@@ -46,6 +46,7 @@
   "devDependencies": {
     "@iconify-json/gcp": "^1.2.4",
     "@iconify-json/logos": "^1.2.21",
+    "@phosphor-icons/core": "^2.1.1",
     "@tailwindcss/postcss": "^4.3.3",
     "@threeveloper/azure-react-icons": "^1.1.1",
     "@types/node": "^24.19.2",

@@ -26,9 +26,9 @@ import { sanitizeSvg } from '../sanitize';
 import { useEditor } from '../store';
 import { Glyph } from '../ui/Glyph';
 import { showTrace, TONE_NAMES, tonesIn, traceNode, traceTone } from '../trace';
-import { DiagramTools, EdgeBar, edgeAt, hit } from './CanvasTools';
+import { DiagramTools, EdgeBar, edgeAt, hit, DROP_REACH } from './CanvasTools';
 import { Minimap } from './Minimap';
-import { DRAG_TYPE, getDragged, insert, removeSelection, setDragged } from '../editing';
+import { DRAG_TYPE, getDragged, place, removeSelection, setDragged } from '../editing';
 
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 4;
@@ -184,13 +184,13 @@ export function Canvas() {
     const item = getDragged();
     setDragged(undefined);
     if (!item) return;
-    const { nodeId, groupId } = layout ? hit(layout, toDiagram(e.clientX, e.clientY)) : {};
-    // Dropped on a node: it comes after that node.
-    void insert(
-      item,
-      { from: nodeId, groupId },
-      item.shape !== 'rectangle' || item.label === 'Step',
-    );
+    if (!layout) return void place(item, {});
+    const at = toDiagram(e.clientX, e.clientY);
+    const over = hit(layout, at);
+    void place(item, {
+      ...over,
+      edgeId: over.nodeId === undefined ? edgeAt(layout, at, DROP_REACH / view.zoom) : undefined,
+    });
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -266,7 +266,9 @@ export function Canvas() {
     const routes = new Map(
       Object.entries(layout.edges).map(([id, { points }]) => [
         id,
-        flattenOutline(connectorPath(points, connectors)),
+        flattenOutline(
+          connectorPath(points, model.edges.find((e) => e.id === id)?.bend ?? connectors),
+        ),
       ]),
     );
     const created = new FlowOverlay(root, model, routes, plan, themes[theme].accent, reducedMotion);

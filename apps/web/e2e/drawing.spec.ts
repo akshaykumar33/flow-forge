@@ -40,7 +40,7 @@ test('draws a flowchart from nothing without typing Mermaid', async ({ page }) =
 
 test('drops a logo into a group', async ({ page }) => {
   await tab(page, 'Insert').click();
-  await page.getByRole('searchbox', { name: 'Search shapes and logos' }).fill('postgres');
+  await page.getByRole('searchbox', { name: 'Search the library' }).fill('postgres');
   const box = (await canvas(page).locator('[data-group-id="vnet"]').first().boundingBox())!;
   const area = (await canvas(page).boundingBox())!;
   await tile(page, 'PostgreSQL').dragTo(canvas(page), {

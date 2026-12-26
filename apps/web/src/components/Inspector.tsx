@@ -1,12 +1,12 @@
 'use client';
 
-import type { GraphModel, Inference } from '@flowforge/core';
-import { isSymbol } from '@flowforge/core';
+import type { GraphModel, Inference, NodeMotion } from '@flowforge/core';
+import { isSymbol, takesIcon } from '@flowforge/core';
 import { serviceById } from '@flowforge/providers';
 import { Play, Trash, X } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { change, removeSelection } from '../editing';
-import { SHAPE_LIST, sourceLabel } from '../shapes';
+import { NODE_MOTION_NAMES, SHAPE_LIST, sourceLabel } from '../shapes';
 import { useEditor } from '../store';
 import { NodeGlyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
@@ -18,6 +18,10 @@ const KEY_NAMES: Record<string, string> = {
   category: 'Category',
   'original-label': 'Original name',
 };
+const MOTIONS = [
+  { value: 'none', name: 'Still' },
+  ...Object.entries(NODE_MOTION_NAMES).map(([value, name]) => ({ value, name })),
+];
 const PROVIDERS: Record<string, string> = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud' };
 
 const readable = (i: Inference) =>
@@ -47,6 +51,7 @@ function Row({ name, note, children }: { name: string; note?: string; children: 
 function EditNode({ node }: { node: GraphModel['nodes'][number] }) {
   const model = useEditor((s) => s.model)!;
   const name = sourceLabel(node);
+  const { iconFor, setIconFor } = useEditor();
   const save = (label: string) => {
     if (label.trim() !== '' && label !== name) {
       void change({ type: 'set-node', id: node.id, label: label.trim() });
@@ -93,6 +98,41 @@ function EditNode({ node }: { node: GraphModel['nodes'][number] }) {
               id: node.id,
               ...(value !== 'none' && { groupId: value.slice('group:'.length) }),
             })
+          }
+        />
+      </div>
+      {takesIcon(node.shape) && (
+        <div className="flex min-w-0 flex-col gap-1.5 text-xs text-muted">
+          Icon
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              aria-label="Choose an icon"
+              aria-pressed={iconFor === node.id}
+              className="field min-w-0 flex-1 truncate text-left text-[13px] text-ink aria-pressed:border-accent"
+              onClick={() => setIconFor(iconFor === node.id ? undefined : node.id)}
+            >
+              {node.icon ? 'Change' : 'Automatic'}
+            </button>
+            {node.icon && (
+              <IconButton
+                label="Automatic icon"
+                onClick={() => void change({ type: 'set-node', id: node.id, icon: 'auto' })}
+              >
+                <X aria-hidden />
+              </IconButton>
+            )}
+          </div>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-col gap-1.5 text-xs text-muted">
+        Motion
+        <Select
+          label="Motion"
+          value={node.motion ?? 'none'}
+          options={MOTIONS}
+          onChange={(motion) =>
+            void change({ type: 'set-node', id: node.id, motion: motion as NodeMotion | 'none' })
           }
         />
       </div>

@@ -6,7 +6,9 @@ const MAX_SIDE = 8192;
  * into the copy being drawn. Only the Latin files: other scripts use the system's fonts. If
  * anything fails the image still exports, in a fallback font.
  */
-async function embedFonts(svg: string): Promise<string> {
+async function embedFonts(moving: string): Promise<string> {
+  // A picture is one moment, and without its style sheet the drawing is the still one.
+  const svg = moving.replace(/<style>[^<]*<\/style>/, '');
   const rules: string[] = [];
   for (const sheet of document.styleSheets) {
     let faces: CSSRule[];

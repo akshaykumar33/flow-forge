@@ -70,6 +70,8 @@ interface EditorState {
   flowFrom?: string;
   /** Asks the canvas to play from the beginning. A new object each time, like `reveal`. */
   playRequest?: object;
+  /** The node an icon is being chosen for in the library. */
+  iconFor?: string;
   sideTab: SideTab;
   sidebarOpen: boolean;
   commandOpen: boolean;
@@ -86,6 +88,7 @@ interface EditorState {
   select(id: string | undefined): void;
   selectEdge(id: string | undefined): void;
   startRename(id: string | undefined): void;
+  setIconFor(id: string | undefined): void;
   /** New source from a change made on the canvas. One undo step. */
   applyEdit(source: string): void;
   revealNode(id: string): void;
@@ -177,10 +180,18 @@ export const useEditor = create<EditorState>((set) => {
         busy: false,
       }),
     setBusy: (busy) => set({ busy }),
-    select: (selectedId) => set({ selectedId, selectedEdgeId: undefined, renamingId: undefined }),
+    select: (selectedId) =>
+      set({
+        selectedId,
+        selectedEdgeId: undefined,
+        renamingId: undefined,
+        iconFor: undefined,
+      }),
     selectEdge: (selectedEdgeId) =>
-      set({ selectedEdgeId, selectedId: undefined, renamingId: undefined }),
+      set({ selectedEdgeId, selectedId: undefined, renamingId: undefined, iconFor: undefined }),
     startRename: (renamingId) => set({ renamingId }),
+    setIconFor: (iconFor) =>
+      set({ iconFor, ...(iconFor !== undefined && { sideTab: 'insert', sidebarOpen: true }) }),
     applyEdit: (source) =>
       set((state) => ({
         past: [
