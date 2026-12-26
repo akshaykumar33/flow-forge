@@ -7,7 +7,7 @@ import { EMPTY_DECISIONS, suggestionKey, type Decisions } from './decisions';
 import { EXAMPLES } from './examples';
 import { EDITOR_LOOK, type Workspace } from './storage';
 
-export type SideTab = 'source' | 'outline' | 'naming';
+export type SideTab = 'insert' | 'source' | 'outline' | 'naming';
 
 /** Undo depth; older entries drop off. */
 const MAX_HISTORY = 100;
@@ -60,6 +60,10 @@ interface EditorState {
   future: Snapshot[];
   busy: boolean;
   selectedId?: string;
+  /** A node or a connection is selected, never both. */
+  selectedEdgeId?: string;
+  /** The node whose label is being typed on the canvas. */
+  renamingId?: string;
   /** Asks the canvas to bring a node into view. A new object each time, so repeats still work. */
   reveal?: { id: string };
   /** Playback follows only what is downstream of this node. */
@@ -80,6 +84,10 @@ interface EditorState {
   clearResult(): void;
   setBusy(busy: boolean): void;
   select(id: string | undefined): void;
+  selectEdge(id: string | undefined): void;
+  startRename(id: string | undefined): void;
+  /** New source from a change made on the canvas. One undo step. */
+  applyEdit(source: string): void;
   revealNode(id: string): void;
   /** Shows a tab, opening the sidebar if it is closed. */
   showTab(tab: SideTab): void;
@@ -149,6 +157,9 @@ export const useEditor = create<EditorState>((set) => {
         selectedId: (model ?? state.model)?.nodes.some((n) => n.id === state.selectedId)
           ? state.selectedId
           : undefined,
+        selectedEdgeId: (model ?? state.model)?.edges.some((e) => e.id === state.selectedEdgeId)
+          ? state.selectedEdgeId
+          : undefined,
       })),
     clearResult: () =>
       set({
@@ -161,11 +172,25 @@ export const useEditor = create<EditorState>((set) => {
         diagnostics: [],
         suggestions: [],
         selectedId: undefined,
+        selectedEdgeId: undefined,
+        renamingId: undefined,
         busy: false,
       }),
     setBusy: (busy) => set({ busy }),
-    select: (selectedId) => set({ selectedId }),
-    revealNode: (id) => set({ selectedId: id, reveal: { id } }),
+    select: (selectedId) => set({ selectedId, selectedEdgeId: undefined, renamingId: undefined }),
+    selectEdge: (selectedEdgeId) =>
+      set({ selectedEdgeId, selectedId: undefined, renamingId: undefined }),
+    startRename: (renamingId) => set({ renamingId }),
+    applyEdit: (source) =>
+      set((state) => ({
+        past: [
+          ...state.past,
+          { decisions: state.decisions, source: state.source, title: state.title },
+        ].slice(-MAX_HISTORY),
+        future: [],
+        source,
+      })),
+    revealNode: (id) => set({ selectedId: id, selectedEdgeId: undefined, reveal: { id } }),
     showTab: (sideTab) => set({ sideTab, sidebarOpen: true }),
     setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
     setCommandOpen: (commandOpen) => set({ commandOpen }),
@@ -183,6 +208,8 @@ export const useEditor = create<EditorState>((set) => {
         // Decisions are keyed by node id, so they must not leak into a different document.
         decisions: { ...EMPTY_DECISIONS, accepted },
         selectedId: undefined,
+        selectedEdgeId: undefined,
+        renamingId: undefined,
         flowFrom: undefined,
       })),
     restore: ({ title, source, theme, icons, look, moving, decisions }) =>

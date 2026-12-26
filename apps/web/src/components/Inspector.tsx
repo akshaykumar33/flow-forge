@@ -1,12 +1,16 @@
 'use client';
 
-import type { Inference } from '@flowforge/core';
+import type { GraphModel, Inference } from '@flowforge/core';
+import { isSymbol } from '@flowforge/core';
 import { serviceById } from '@flowforge/providers';
-import { Play, X } from '@phosphor-icons/react';
+import { Play, Trash, X } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
+import { change, removeSelection } from '../editing';
+import { SHAPE_LIST, sourceLabel } from '../shapes';
 import { useEditor } from '../store';
 import { NodeGlyph } from '../ui/Glyph';
 import { IconButton } from '../ui/IconButton';
+import { Select } from '../ui/Select';
 
 const KEY_NAMES: Record<string, string> = {
   service: 'Service',
@@ -36,6 +40,75 @@ function Row({ name, note, children }: { name: string; note?: string; children: 
         {note && <span className="block text-xs text-muted">{note}</span>}
       </dd>
     </div>
+  );
+}
+
+/** Everything the canvas can do to a node, for people who do not use a pointer. */
+function EditNode({ node }: { node: GraphModel['nodes'][number] }) {
+  const model = useEditor((s) => s.model)!;
+  const name = sourceLabel(node);
+  const save = (label: string) => {
+    if (label.trim() !== '' && label !== name) {
+      void change({ type: 'set-node', id: node.id, label: label.trim() });
+    }
+  };
+  return (
+    <section aria-label="Edit" className="mt-5 grid grid-cols-2 gap-3">
+      {!isSymbol(node.shape) && (
+        <label className="col-span-2 grid gap-1.5 text-xs text-muted">
+          Name
+          <input
+            key={`${node.id} ${name}`}
+            className="field text-[13px] text-ink"
+            defaultValue={name}
+            onBlur={(e) => save(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && save(e.currentTarget.value)}
+          />
+        </label>
+      )}
+      <div className="flex min-w-0 flex-col gap-1.5 text-xs text-muted">
+        Shape
+        <Select
+          label="Shape"
+          value={node.shape === 'unknown' ? '' : node.shape}
+          placeholder="Unknown"
+          options={SHAPE_LIST.map(([value, name]) => ({ value, name }))}
+          onChange={(shape) =>
+            void change({ type: 'set-node', id: node.id, shape: shape as typeof node.shape })
+          }
+        />
+      </div>
+      <div className="flex min-w-0 flex-col gap-1.5 text-xs text-muted">
+        Group
+        <Select
+          label="Group"
+          value={node.groupId === undefined ? 'none' : `group:${node.groupId}`}
+          options={[
+            { value: 'none', name: 'None' },
+            ...model.groups.map((g) => ({ value: `group:${g.id}`, name: g.label || g.id })),
+          ]}
+          onChange={(value) =>
+            void change({
+              type: 'move-node',
+              id: node.id,
+              ...(value !== 'none' && { groupId: value.slice('group:'.length) }),
+            })
+          }
+        />
+      </div>
+      <div className="col-span-2 flex min-w-0 flex-col gap-1.5 text-xs text-muted">
+        Connect to
+        <Select
+          label="Connect to"
+          value=""
+          placeholder="Choose a node"
+          options={model.nodes
+            .filter((n) => n.id !== node.id)
+            .map((n) => ({ value: n.id, name: n.label || n.id }))}
+          onChange={(target) => void change({ type: 'connect', source: node.id, target })}
+        />
+      </div>
+    </section>
   );
 }
 
@@ -73,6 +146,8 @@ export function Inspector() {
       <button type="button" className="button mt-4 w-full" onClick={() => playFlow(node.id)}>
         <Play aria-hidden weight="fill" className="size-3.5 text-accent" /> Play from here
       </button>
+
+      <EditNode node={node} />
 
       {open.length > 0 && (
         <section aria-label="Suggestions" className="mt-5 flex flex-col gap-4">
@@ -119,11 +194,6 @@ export function Inspector() {
             <span className="inline-block first-letter:uppercase">{readable(i)}</span>
           </Row>
         ))}
-        <Row name="Shape">
-          <span className="inline-block first-letter:uppercase">
-            {node.shape.replaceAll('-', ' ')}
-          </span>
-        </Row>
         <Row name="Links">
           {incoming} in, {outgoing} out
         </Row>
@@ -131,6 +201,10 @@ export function Inspector() {
           <span className="font-mono text-xs">{node.id}</span>
         </Row>
       </dl>
+
+      <button type="button" className="button w-full" onClick={() => void removeSelection()}>
+        <Trash aria-hidden weight="duotone" className="size-4" /> Delete
+      </button>
     </aside>
   );
 }
