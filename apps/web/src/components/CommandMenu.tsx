@@ -5,7 +5,8 @@ import { Command } from 'cmdk';
 import { FilePlus, FolderOpen, MagicWand, Palette, Play } from '@phosphor-icons/react';
 import { Dialog } from 'radix-ui';
 import { useEffect, type ReactNode } from 'react';
-import { EXPORTS, exportDiagram, pickFile } from '../actions';
+import { exportsFor, exportDiagram, pickFile } from '../actions';
+import { CHARTS } from '../charts';
 import { EXAMPLES } from '../examples';
 import { tidyUp } from '../arrange';
 import { useEditor } from '../store';
@@ -34,7 +35,7 @@ function Item(props: { value: string; onRun(): void; icon: ReactNode; children: 
 
 /** Find any node or run any action by typing. Opens with Ctrl/Cmd+K, or "/" outside a field. */
 export function CommandMenu() {
-  const { commandOpen, setCommandOpen, model } = useEditor();
+  const { commandOpen, setCommandOpen, chart, model } = useEditor();
   const { revealNode, openSource, setTheme, playFlow } = useEditor();
 
   useEffect(() => {
@@ -117,7 +118,7 @@ export function CommandMenu() {
                 >
                   Open file…
                 </Item>
-                {EXPORTS.map(({ format, name, Icon }) => (
+                {exportsFor(chart).map(({ format, name, Icon }) => (
                   <Item
                     key={format}
                     value={`export ${name}`}
@@ -133,6 +134,18 @@ export function CommandMenu() {
                   <Item
                     key={x.id}
                     value={`example ${x.name}`}
+                    icon={<Glyph name={x.glyph} />}
+                    onRun={() => openSource(x.name, x.source)}
+                  >
+                    {x.name}
+                  </Item>
+                ))}
+              </Command.Group>
+              <Command.Group heading="Charts" className={groupClass}>
+                {CHARTS.map((x) => (
+                  <Item
+                    key={x.id}
+                    value={`chart ${x.name} diagram`}
                     icon={<Glyph name={x.glyph} />}
                     onRun={() => openSource(x.name, x.source)}
                   >

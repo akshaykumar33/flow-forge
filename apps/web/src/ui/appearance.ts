@@ -22,7 +22,8 @@ const parse = (hex: string) =>
   [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
 const format = (rgb: Rgb) =>
   `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
-const mix = (a: string, b: string, amount: number) => {
+/** `a` moved towards `b`, from 0 to 1. */
+export const mix = (a: string, b: string, amount: number) => {
   const to = parse(b);
   return format(parse(a).map((c, i) => c + (to[i]! - c) * amount) as Rgb);
 };

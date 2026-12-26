@@ -1,4 +1,4 @@
-import { createParser, type MermaidApi } from './parse.js';
+import { createMermaid, type MermaidApi } from './parse.js';
 
 export {
   DEFAULT_MAX_EDGES,
@@ -22,7 +22,7 @@ export {
  * window is installed first. It is only installed when no `window` exists, and it sets
  * `globalThis.window` and `globalThis.document`, which code checking `typeof window` will see.
  */
-export const parse = createParser(async () => {
+export const { parse, drawChart } = createMermaid(async () => {
   if (typeof globalThis.window === 'undefined') {
     const { JSDOM } = await import('jsdom');
     const { window } = new JSDOM('');

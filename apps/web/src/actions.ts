@@ -37,8 +37,14 @@ export const EXPORTS: { format: ExportFormat; name: string; hint: string; Icon: 
   { format: 'json', name: 'FlowForge model', hint: 'Keeps every choice', Icon: BracketsCurly },
 ];
 
+/** Mermaid's own charts have no model and no animation to export. */
+export const exportsFor = (chart: string | undefined) =>
+  chart === undefined
+    ? EXPORTS
+    : EXPORTS.filter(({ format }) => format !== 'json' && format !== 'moving');
+
 export async function exportDiagram(format: ExportFormat): Promise<void> {
-  const { title, model, svg, movingSvg, layout, decisions } = useEditor.getState();
+  const { title, chart, source, model, svg, movingSvg, layout, decisions } = useEditor.getState();
   if (!model || !svg || !layout) return;
   if (format === 'moving') {
     const file = fileName(title, 'svg').replace(/\.svg$/, '-animated.svg');
@@ -56,6 +62,7 @@ export async function exportDiagram(format: ExportFormat): Promise<void> {
     }
     return;
   }
+  if (chart !== undefined) return downloadText(name, source, 'text/plain');
   const result = toMermaid(model);
   if (!result.ok) {
     toast.error(`Could not export Mermaid: ${result.diagnostics[0]?.message ?? 'unknown reason'}`);

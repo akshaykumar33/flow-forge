@@ -19,12 +19,15 @@ import {
   runTransform,
   type Suggestion,
 } from '@flowforge/transforms';
+import { chartOf } from '../charts';
 import { isGeneralIcon, logoBadge, LogoLibrary } from '../logos';
 import { iconColour } from '../trace';
 import { appearanceOf } from '../ui/appearance';
 import { EMPTY_DECISIONS, suggestionKey, type Decisions } from '../decisions';
 
 export interface PipelineResult {
+  /** The kind of chart, when Mermaid drew it and there is nothing to edit on the canvas. */
+  chart?: string;
   model?: GraphModel;
   /** The model before the naming rule. */
   baseModel?: GraphModel;
@@ -88,7 +91,13 @@ export class Pipeline {
     try {
       const parsed = await parse(source);
       if (seq !== this.seq) return undefined;
-      if (!parsed.ok) return { diagnostics: parsed.diagnostics };
+      if (!parsed.ok) {
+        if (parsed.diagnostics[0]?.code !== 'diagram-type-unsupported') {
+          return { diagnostics: parsed.diagnostics };
+        }
+        const chart = await chartOf(source, theme);
+        return seq === this.seq ? { ...chart, suggestions: [] } : undefined;
+      }
       // Certain service recognitions feed the inspector; uncertain ones are suggestions.
       const recognised = runTransform(recognizeServicesTransform, parsed.model, {});
       let model = recognised.ok ? recognised.model : parsed.model;

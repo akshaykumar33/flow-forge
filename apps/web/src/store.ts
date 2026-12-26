@@ -23,6 +23,7 @@ interface Snapshot {
 }
 
 interface PipelineOutput {
+  chart?: string;
   model?: GraphModel;
   baseModel?: GraphModel;
   layout?: LayoutResult;
@@ -44,6 +45,8 @@ interface EditorState {
   look: Look;
   /** Whether light moves along the connections. */
   moving: boolean;
+  /** The kind of chart, when it is one that is only changed in the source. */
+  chart?: string;
   model?: GraphModel;
   /** The model before the naming rule, which previews compare against. */
   baseModel?: GraphModel;
@@ -172,14 +175,32 @@ export const useEditor = create<EditorState>((set) => {
     setLook: (look) => set((state) => ({ look: { ...state.look, ...look } })),
     setMoving: (moving) => set({ moving }),
     // A failed parse keeps the last good diagram on screen, so a typo never blanks the canvas.
-    setResult: ({ model, baseModel, svg, movingSvg, layout, logos, diagnostics, suggestions }) =>
+    setResult: ({
+      chart,
+      model,
+      baseModel,
+      svg,
+      movingSvg,
+      layout,
+      logos,
+      diagnostics,
+      suggestions,
+    }) =>
       set((state) => ({
         diagnostics,
         busy: false,
         // The canvas needs these to describe the same diagram, so they only change together.
         ...(model &&
           layout &&
-          svg !== undefined && { model, baseModel, layout, svg, movingSvg, logos: logos ?? {} }),
+          svg !== undefined && {
+            chart,
+            model,
+            baseModel,
+            layout,
+            svg,
+            movingSvg,
+            logos: logos ?? {},
+          }),
         ...(suggestions && { suggestions }),
         ...stillThere(state, model ?? state.model),
         selectedEdgeId: (model ?? state.model)?.edges.some((e) => e.id === state.selectedEdgeId)
@@ -188,6 +209,7 @@ export const useEditor = create<EditorState>((set) => {
       })),
     clearResult: () =>
       set({
+        chart: undefined,
         model: undefined,
         baseModel: undefined,
         layout: undefined,

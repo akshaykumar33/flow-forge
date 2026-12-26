@@ -6,6 +6,7 @@ import { MagnifyingGlass, Prohibit } from '@phosphor-icons/react';
 import { RadioGroup } from 'radix-ui';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { DRAG_TYPE, placeOnSelection, setDragged, setIcon, type LibraryItem } from '../editing';
+import { CHARTS } from '../charts';
 import { iconOf, loadCatalog, logoUrl } from '../logos';
 import { sanitizeSvg } from '../sanitize';
 import {
@@ -17,10 +18,11 @@ import {
   type LineKind,
 } from '../shapes';
 import { useEditor } from '../store';
-import { MaskIcon } from '../ui/Glyph';
+import { Glyph, MaskIcon } from '../ui/Glyph';
 
 const SETS = [
   ['shapes', 'Shapes'],
+  ['charts', 'Charts'],
   ['lines', 'Lines'],
   ['motion', 'Motion'],
   ['icons', 'Icons'],
@@ -94,6 +96,18 @@ const ONE_WAY = { stroke: 'solid', arrowStart: 'none', arrowEnd: 'arrow' } as co
 
 /** What FlowForge draws itself. Logos and icons are lists that load when first needed. */
 const DRAWN: Entry[] = [
+  ...CHARTS.map((c): Entry => ({
+    key: `chart ${c.id}`,
+    set: 'charts',
+    name: c.name,
+    words: `${c.id} chart diagram`,
+    item: { type: 'chart', name: c.name, source: c.source },
+    picture: () => (
+      <span className="grid h-10 place-items-center">
+        <Glyph name={c.glyph} className="!size-7" />
+      </span>
+    ),
+  })),
   ...SHAPE_SECTIONS.flatMap(([section, shapes]) =>
     shapes.map((shape): Entry => ({
       key: `shape ${shape}`,
@@ -259,7 +273,7 @@ export function InsertPanel() {
   const choosing = iconFor !== undefined;
   const typed = useMemo(() => wordsOf(query), [query]);
   const searching = typed.length > 0;
-  const sets = choosing ? SETS.slice(3) : SETS;
+  const sets = choosing ? SETS.slice(SETS.findIndex(([id]) => id === 'icons')) : SETS;
   const set = sets.some(([id]) => id === chosen) ? chosen : 'icons';
 
   const drawn = DRAWN.some((e) => e.set === set);
@@ -388,15 +402,17 @@ export function InsertPanel() {
       <p className="shrink-0 border-t border-line px-5 py-3 text-xs text-muted">
         {choosing
           ? 'Click a picture to use it on this node.'
-          : line
-            ? 'Click a line or a motion to change the selected connection.'
-            : node
-              ? searching && takesIcon(node.shape)
-                ? `Icons go on ${node.label || node.id}. Anything else is added after it.`
-                : set === 'icons' && takesIcon(node.shape)
-                  ? `Click an icon to put it on ${node.label || node.id}.`
-                  : `Click to add after ${node.label || node.id}, or drag onto the diagram.`
-              : 'Drag onto the diagram, or click to add. FlowForge arranges it for you.'}
+          : set === 'charts' && !searching
+            ? 'Click a chart to open it as a new diagram. Undo brings yours back.'
+            : line
+              ? 'Click a line or a motion to change the selected connection.'
+              : node
+                ? searching && takesIcon(node.shape)
+                  ? `Icons go on ${node.label || node.id}. Anything else is added after it.`
+                  : set === 'icons' && takesIcon(node.shape)
+                    ? `Click an icon to put it on ${node.label || node.id}.`
+                    : `Click to add after ${node.label || node.id}, or drag onto the diagram.`
+                : 'Drag onto the diagram, or click to add. FlowForge arranges it for you.'}
       </p>
     </div>
   );

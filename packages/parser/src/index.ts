@@ -1,4 +1,4 @@
-import { createParser, type MermaidApi } from './parse.js';
+import { createMermaid, type MermaidApi } from './parse.js';
 
 export {
   DEFAULT_MAX_EDGES,
@@ -18,6 +18,6 @@ export {
 } from './edit.js';
 
 /** Browser entry: Mermaid uses the real `window`. Node resolves `./node.js` instead. */
-export const parse = createParser(
+export const { parse, drawChart } = createMermaid(
   async () => (await import('mermaid')).default as unknown as MermaidApi,
 );

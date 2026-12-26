@@ -28,6 +28,12 @@ let queue: Promise<unknown> = Promise.resolve();
  * whether it worked. Every change is one undo step.
  */
 export function change(make: Change | ((source: string) => Change)): Promise<boolean> {
+  if (useEditor.getState().chart !== undefined) {
+    toast.message('This chart is changed under Source.', {
+      description: 'Shapes, lines and icons are for flowcharts.',
+    });
+    return Promise.resolve(false);
+  }
   const run = async () => {
     for (;;) {
       const { source } = useEditor.getState();
@@ -90,7 +96,9 @@ export type LibraryItem =
   | Item
   | { type: 'line'; line: LineStyle }
   | { type: 'line-motion'; motion: LineMotion | 'none' }
-  | { type: 'node-motion'; motion: NodeMotion | 'none' };
+  | { type: 'node-motion'; motion: NodeMotion | 'none' }
+  /** A whole new diagram. */
+  | { type: 'chart'; name: string; source: string };
 
 interface Place {
   /** Draw an arrow from this node. */
@@ -160,6 +168,7 @@ export async function place(
   item: LibraryItem,
   { nodeId, edgeId, groupId, at }: Target,
 ): Promise<void> {
+  if (item.type === 'chart') return useEditor.getState().openSource(item.name, item.source);
   const icon = iconChange(item, nodeId);
   if (icon) return void (await change(icon));
   switch (item.type) {

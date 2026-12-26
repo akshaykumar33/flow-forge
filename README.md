@@ -20,7 +20,11 @@ provider-aware architecture diagrams.
 - Deterministic output: the same input always produces the same bytes.
 - Input limits for source size and edge count.
 
-Not supported yet: other diagram types (sequence, ER, class, state), per-node source positions,.
+The browser editor also draws the other Mermaid charts (sequence, ER, class, state, mind map, Gantt,
+pie, timeline and more) in the same themes. They are edited as text, not by dragging, and the
+libraries and CLI do not support them (ADR-0017).
+
+Not supported yet: per-node source positions.
 
 ## Quickstart (from source)
 
