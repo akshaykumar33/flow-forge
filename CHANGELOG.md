@@ -18,6 +18,12 @@ All notable changes to FlowForge are recorded here. The format follows
 - Moving connections: light runs along the arrows in the editor, and in SVG files exported with
   "Animated SVG" or `flowforge render --animate`. It plays where the SVG is shown as an image, and
   stays still for people who asked for less motion.
+- Drawing on the canvas (ADR-0014). Drag shapes and logos in from the new Insert panel, drag from a
+  selected node to connect it, double-click to rename, and press Delete to remove. Click a connection
+  to label or restyle it. The inspector does the same from the keyboard. Every change is written into
+  the Mermaid source and can be undone.
+- Insert panel: all 53 shapes and 1,717 product logos, with search.
+- `editSource` in `@flowforge/parser` makes one change in Mermaid text and keeps the rest as written.
 
 ### Changed
 
