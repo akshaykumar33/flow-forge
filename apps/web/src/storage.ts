@@ -1,6 +1,6 @@
 import { InferenceSchema, type Inference } from '@flowforge/core';
 import { DEFAULT_MAX_SOURCE_LENGTH } from '@flowforge/parser';
-import { themes, type ThemeId } from '@flowforge/renderer';
+import { CONNECTORS, FILLS, FINISHES, themes, type Look, type ThemeId } from '@flowforge/renderer';
 import type { LabelCase, NamingProfile } from '@flowforge/transforms';
 import { EMPTY_DECISIONS, type Decisions } from './decisions';
 
@@ -10,6 +10,8 @@ const KEY = 'flowforge:workspace:v3';
 const OLD_KEYS = ['flowforge:workspace:v2', 'flowforge:workspace:v1'];
 const MAX_TITLE = 200;
 
+export const EDITOR_LOOK: Look = { connectors: 'rounded', fill: 'plain', finish: 'flat' };
+
 export interface Workspace {
   title: string;
   source: string;
@@ -17,6 +19,9 @@ export interface Workspace {
   theme?: ThemeId;
   /** Whether recognised nodes show an icon. */
   icons: boolean;
+  look: Look;
+  /** Whether light moves along the connections. */
+  moving: boolean;
   decisions: Decisions;
 }
 
@@ -57,7 +62,20 @@ export function loadWorkspace(store: Store): Workspace | undefined {
     source: raw.source,
     ...(Object.hasOwn(themes, theme) && { theme: theme as ThemeId }),
     icons: raw.icons !== false,
+    look: readLook(raw.look),
+    moving: raw.moving === true,
     decisions: readDecisions(raw.decisions),
+  };
+}
+
+function readLook(raw: unknown): Look {
+  const saved = isRecord(raw) ? raw : {};
+  const pick = <T>(allowed: readonly T[], value: unknown, fallback: T) =>
+    allowed.find((a) => a === value) ?? fallback;
+  return {
+    connectors: pick(CONNECTORS, saved.connectors, EDITOR_LOOK.connectors),
+    fill: pick(FILLS, saved.fill, EDITOR_LOOK.fill),
+    finish: pick(FINISHES, saved.finish, EDITOR_LOOK.finish),
   };
 }
 

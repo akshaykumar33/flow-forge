@@ -24,6 +24,7 @@ export default function EditorPage() {
   const decisions = useEditor((s) => s.decisions);
   const title = useEditor((s) => s.title);
   const icons = useEditor((s) => s.icons);
+  const look = useEditor((s) => s.look);
   const sidebarOpen = useEditor((s) => s.sidebarOpen);
   const setSidebarOpen = useEditor((s) => s.setSidebarOpen);
   const pipeline = useRef<Pipeline | undefined>(undefined);
@@ -43,11 +44,11 @@ export default function EditorPage() {
     // Nothing to parse is a starting point, not a mistake.
     if (source.trim() === '') return useEditor.getState().clearResult();
     const timer = setTimeout(async () => {
-      const result = await pipeline.current?.run(source, { theme, decisions, title, icons });
+      const result = await pipeline.current?.run(source, { theme, decisions, title, icons, look });
       if (result) setResult(result);
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [source, theme, decisions, title, icons]);
+  }, [source, theme, decisions, title, icons, look]);
 
   // Undo and redo of decisions. Inside the source editor and form fields the browser's own
   // text undo applies instead, so typing is never undone by a diagram-level shortcut.

@@ -14,7 +14,8 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react';
-import { themes, type Tone } from '@flowforge/renderer';
+import { flattenOutline } from '@flowforge/layout';
+import { connectorPath, themes, type Tone } from '@flowforge/renderer';
 import { planFlow, type PlaybackState } from '@flowforge/simulator';
 import { FlowBar } from '../flow/FlowBar';
 import { FlowOverlay } from '../flow/overlay';
@@ -41,9 +42,13 @@ const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
  * by construction and sanitised again before insertion; interaction is added around it.
  */
 export function Canvas() {
-  const { source, svg, model, layout, theme, selectedId, select, reveal } = useEditor();
+  const { source, svg, movingSvg, moving, look, model, layout, theme, selectedId, select, reveal } =
+    useEditor();
   const { flowFrom, setFlowFrom, playRequest, openSource } = useEditor();
-  const safeSvg = useMemo(() => (svg ? sanitizeSvg(svg) : ''), [svg]);
+  const safeSvg = useMemo(() => {
+    const shown = moving ? movingSvg : svg;
+    return shown ? sanitizeSvg(shown) : '';
+  }, [svg, movingSvg, moving]);
   // One object per diagram: React would re-insert the markup, and drop the flow overlay, whenever
   // this object's identity changed.
   const html = useMemo(() => ({ __html: safeSvg }), [safeSvg]);
@@ -192,6 +197,7 @@ export function Canvas() {
   const [plan, setPlan] = useState(planned);
   if (plan !== planned && JSON.stringify(plan) !== JSON.stringify(planned)) setPlan(planned);
 
+  const { connectors } = look;
   const diagram = useRef<HTMLDivElement>(null);
   const overlay = useRef<FlowOverlay | undefined>(undefined);
   const lastFrame = useRef<PlaybackState | undefined>(undefined);
@@ -210,7 +216,14 @@ export function Canvas() {
   useEffect(() => {
     const root = diagram.current?.querySelector('svg');
     if (!root || !model || !layout) return;
-    const created = new FlowOverlay(root, model, layout, plan, themes[theme].accent, reducedMotion);
+    // Packets follow the line as drawn, corners included.
+    const routes = new Map(
+      Object.entries(layout.edges).map(([id, { points }]) => [
+        id,
+        flattenOutline(connectorPath(points, connectors)),
+      ]),
+    );
+    const created = new FlowOverlay(root, model, routes, plan, themes[theme].accent, reducedMotion);
     overlay.current = created;
     if (lastFrame.current) created.draw(lastFrame.current);
     return () => {
@@ -218,7 +231,7 @@ export function Canvas() {
       overlay.current = undefined;
     };
     // `theme` changes before the new SVG arrives; safeSvg is what actually swaps the diagram.
-  }, [safeSvg, model, layout, plan, theme, reducedMotion]);
+  }, [safeSvg, model, layout, plan, theme, connectors, reducedMotion]);
 
   // "Play from here" and the command menu. Runs after the reset above, so a new flow is in place.
   const handled = useRef<object | undefined>(undefined);

@@ -1,4 +1,11 @@
-import { BezierCurve, BracketsCurly, FileCode, FileImage, type Icon } from '@phosphor-icons/react';
+import {
+  BezierCurve,
+  BracketsCurly,
+  FileCode,
+  FileImage,
+  FilmStrip,
+  type Icon,
+} from '@phosphor-icons/react';
 import { serializeModel } from '@flowforge/core';
 import { toMermaid } from '@flowforge/parser';
 import { toast } from 'sonner';
@@ -20,18 +27,24 @@ export function fileName(title: string, extension: string): string {
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export type ExportFormat = 'png' | 'svg' | 'mmd' | 'json';
+export type ExportFormat = 'png' | 'svg' | 'moving' | 'mmd' | 'json';
 
 export const EXPORTS: { format: ExportFormat; name: string; hint: string; Icon: Icon }[] = [
   { format: 'png', name: 'PNG image', hint: 'For slides and chat', Icon: FileImage },
   { format: 'svg', name: 'SVG vector', hint: 'Sharp at any size', Icon: BezierCurve },
+  { format: 'moving', name: 'Animated SVG', hint: 'Moves in READMEs', Icon: FilmStrip },
   { format: 'mmd', name: 'Mermaid source', hint: 'For docs and READMEs', Icon: FileCode },
   { format: 'json', name: 'FlowForge model', hint: 'Keeps every choice', Icon: BracketsCurly },
 ];
 
 export async function exportDiagram(format: ExportFormat): Promise<void> {
-  const { title, model, svg, layout, decisions } = useEditor.getState();
+  const { title, model, svg, movingSvg, layout, decisions } = useEditor.getState();
   if (!model || !svg || !layout) return;
+  if (format === 'moving') {
+    const file = fileName(title, 'svg').replace(/\.svg$/, '-animated.svg');
+    if (movingSvg) downloadText(file, movingSvg, 'image/svg+xml');
+    return;
+  }
   const name = fileName(title, format);
   if (format === 'svg') return downloadText(name, svg, 'image/svg+xml');
   if (format === 'json') return downloadText(name, serializeModel(model), 'application/json');

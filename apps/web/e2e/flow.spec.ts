@@ -78,7 +78,7 @@ test('keeps its place on a theme change and restarts when the flow changes', asy
 test('playback never leaks into the exported SVG', async ({ page }) => {
   await button(page, 'Next stage').click();
   await expect.poll(() => reached(page)).toEqual(['fd', 'user']);
-  const download = await exportAs(page, /SVG/);
+  const download = await exportAs(page, /SVG vector/);
   expect(await readFile(await download.path(), 'utf8')).not.toContain('flow-');
 });
 

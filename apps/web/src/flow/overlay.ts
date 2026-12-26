@@ -1,5 +1,5 @@
 import type { GraphModel } from '@flowforge/core';
-import type { LayoutResult, Point } from '@flowforge/layout';
+import type { Point } from '@flowforge/layout';
 import type { FlowHop, FlowPlan, PlaybackState } from '@flowforge/simulator';
 import { easeInOut, pathData, pointAlong } from './geometry';
 
@@ -38,7 +38,8 @@ export class FlowOverlay {
   constructor(
     private readonly root: SVGSVGElement,
     model: GraphModel,
-    private readonly layout: LayoutResult,
+    /** The points of each connection's line, as drawn. */
+    private readonly routes: ReadonlyMap<string, Point[]>,
     private readonly plan: FlowPlan,
     private readonly accent: string,
     private readonly reducedMotion: boolean,
@@ -104,7 +105,7 @@ export class FlowOverlay {
     hop: FlowHop,
     { current, done, effects }: { current: boolean; done: boolean; effects: boolean },
   ): void {
-    const route = this.layout.edges[hop.edgeId]?.points ?? [];
+    const route = this.routes.get(hop.edgeId) ?? [];
     if (route.length < 2) return;
     const points = hop.reversed ? [...route].reverse() : route;
     const line = (width: number, opacity: number) =>

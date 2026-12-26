@@ -39,9 +39,10 @@ export function useAutosave(): SaveStatus {
     const save = () => {
       clearTimeout(timer);
       timer = undefined;
-      const { title, source, theme, icons, decisions } = useEditor.getState();
+      const { title, source, theme, icons, look, moving, decisions } = useEditor.getState();
       const ok =
-        store !== undefined && saveWorkspace(store, { title, source, theme, icons, decisions });
+        store !== undefined &&
+        saveWorkspace(store, { title, source, theme, icons, look, moving, decisions });
       setStatus(ok ? 'saved' : 'unavailable');
     };
     const unsubscribe = useEditor.subscribe((now, before) => {
@@ -50,6 +51,8 @@ export function useAutosave(): SaveStatus {
         now.source === before.source &&
         now.theme === before.theme &&
         now.icons === before.icons &&
+        now.look === before.look &&
+        now.moving === before.moving &&
         now.decisions === before.decisions
       )
         return;

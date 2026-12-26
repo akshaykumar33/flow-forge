@@ -2,6 +2,7 @@
 @import '@fontsource-variable/instrument-sans/wght.css';
 @import '@fontsource-variable/source-serif-4/wght.css';
 @import '@fontsource-variable/jetbrains-mono/wght.css';
+@import '@fontsource/patrick-hand/400.css';
 
 /*
  * The interface takes its colours from the diagram's theme (src/ui/appearance.ts writes them on
@@ -216,6 +217,10 @@ body {
 }
 [data-flow-active] .ff-edges {
   opacity: 0.4;
+}
+/* Playback shows order; light moving everywhere at once would hide it. */
+[data-flow-active] [class*='-flow'] {
+  visibility: hidden;
 }
 [data-flow-reached] > :is(rect, circle, polygon, path) {
   stroke: var(--flow);

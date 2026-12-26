@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_DECISIONS } from '../src/decisions';
-import { loadWorkspace, saveWorkspace, type Workspace } from '../src/storage';
+import { EDITOR_LOOK, loadWorkspace, saveWorkspace, type Workspace } from '../src/storage';
 
 const KEY = 'flowforge:workspace:v3';
 
@@ -17,6 +17,8 @@ const workspace: Workspace = {
   source: 'flowchart LR\n  a --> b\n',
   theme: 'blueprint',
   icons: false,
+  look: { connectors: 'curved', fill: 'solid', finish: 'sketch' },
+  moving: true,
   decisions: {
     accepted: {
       a: {
@@ -63,6 +65,8 @@ describe('workspace storage', () => {
       title: 'Untitled',
       source: 'flowchart LR',
       icons: true,
+      look: EDITOR_LOOK,
+      moving: false,
       decisions: { ...EMPTY_DECISIONS, ignored: ['x|y'] },
     });
   });
@@ -74,7 +78,16 @@ describe('workspace storage', () => {
       title: 'Untitled',
       source: workspace.source,
       icons: false,
+      look: workspace.look,
+      moving: true,
       decisions: workspace.decisions,
     });
   });
+});
+
+it('replaces a look it does not know, part by part', () => {
+  const saved = { source: 'x', look: { connectors: 'curved', fill: 'neon' }, moving: 'yes' };
+  const loaded = loadWorkspace(memory(JSON.stringify(saved)));
+  expect(loaded?.look).toEqual({ connectors: 'curved', fill: 'plain', finish: 'flat' });
+  expect(loaded?.moving).toBe(false);
 });
