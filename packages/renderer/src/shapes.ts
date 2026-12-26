@@ -1,8 +1,11 @@
 import type { NodeShape } from '@flowforge/core';
 import {
   arc,
+  BASE,
+  DEPTH,
   flattenOutline,
   HEADER,
+  RACK,
   shapeOutline,
   stackBoxes,
   type Box,
@@ -85,7 +88,60 @@ export function shapeMarkup(shape: NodeShape, box: Box, colours: Paint, pen: Pen
     case 'parallelogram-alt':
     case 'trapezoid':
     case 'trapezoid-alt':
+    case 'ellipse':
+    case 'pentagon':
+    case 'octagon':
+    case 'star':
+    case 'plus':
+    case 'heart':
+    case 'shield':
+    case 'arrow-right':
+    case 'arrow-left':
+    case 'arrow-both':
+    case 'chevron':
+    case 'ticket':
+    case 'speech':
+    case 'house':
+    case 'gear':
       return body();
+    case 'laptop':
+      return body() + lines(line(x + 10, bottom - BASE, right - 10, bottom - BASE));
+    case 'cube':
+      return (
+        body() +
+        lines(
+          [
+            ['M', x, y + DEPTH],
+            ['L', right - DEPTH, y + DEPTH],
+            ['L', right - DEPTH, bottom],
+          ],
+          line(right - DEPTH, y + DEPTH, right, y),
+        )
+      );
+    case 'envelope':
+      return (
+        body() +
+        lines([
+          ['M', x + 1, y + 1],
+          ['L', cx, y + 15],
+          ['L', right - 1, y + 1],
+        ])
+      );
+    case 'server':
+      return (
+        body() +
+        lines(line(x, y + RACK, right, y + RACK), line(x, bottom - RACK, right, bottom - RACK)) +
+        [y, bottom - RACK]
+          .flatMap((top) => [10, 18].map((at) => [x + at, top + RACK / 2] as const))
+          .map(([dx, dy]) => pen.circle(dx, dy, 1.8, colours.solid))
+          .join('')
+      );
+    case 'phone':
+      return (
+        body() +
+        lines(line(cx - 9, y + 7, cx + 9, y + 7)) +
+        pen.circle(cx, bottom - 7.5, 2.6, outline)
+      );
     case 'documents':
     case 'processes': {
       const sheet = shape === 'documents' ? 'document' : 'text';

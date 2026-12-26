@@ -11,6 +11,11 @@ const { PI, cos, sin, tan, sqrt, ceil, abs, max } = Math;
 /** Heights of the parts that decorate a shape, shared by sizing, outlines and drawing. */
 export const HEADER = 18;
 const WAVE = 6;
+const TAIL = 11;
+export const BASE = 9;
+export const DEPTH = 12;
+const ROOF = 20;
+export const RACK = 13;
 const STACK = 4;
 
 /** An elliptical arc as cubic curves. Angles are clockwise from the right, in radians. */
@@ -90,6 +95,18 @@ export function shapeOutline(shape: NodeShape, box: Box): PathCommand[] {
   const { x, y, width: w, height: h } = box;
   const [right, bottom, cx, cy] = [x + w, y + h, x + w / 2, y + h / 2];
   const slant = h / 4;
+  /** Corners, and curves, as fractions of the box. */
+  const part = (...points: [number, number][]) =>
+    polygon(...points.map(([px, py]): [number, number] => [x + px * w, y + py * h]));
+  const part6 = (...f: [number, number, number, number, number, number]): PathCommand => [
+    'C',
+    x + f[0] * w,
+    y + f[1] * h,
+    x + f[2] * w,
+    y + f[3] * h,
+    x + f[4] * w,
+    y + f[5] * h,
+  ];
   switch (shape) {
     case 'rounded':
       return roundedRect(box, 14);
@@ -235,16 +252,14 @@ export function shapeOutline(shape: NodeShape, box: Box): PathCommand[] {
       );
     case 'cloud': {
       // Two puffs on top, a rounded end on each side and a flat base, as fractions of the box.
-      const at = (...f: number[]) => f.map((v, k) => (k % 2 ? y + v * h : x + v * w));
-      const puff = (...f: number[]) => ['C', ...at(...f)] as unknown as PathCommand;
       return [
         ['M', x + 0.18 * w, bottom],
-        puff(0.06, 1, 0, 0.86, 0, 0.7),
-        puff(0, 0.52, 0.07, 0.4, 0.17, 0.38),
-        puff(0.16, 0.1, 0.38, -0.02, 0.5, 0.14),
-        puff(0.6, -0.1, 0.86, 0, 0.84, 0.34),
-        puff(0.95, 0.36, 1, 0.5, 1, 0.68),
-        puff(1, 0.86, 0.94, 1, 0.82, 1),
+        part6(0.06, 1, 0, 0.86, 0, 0.7),
+        part6(0, 0.52, 0.07, 0.4, 0.17, 0.38),
+        part6(0.16, 0.1, 0.38, -0.02, 0.5, 0.14),
+        part6(0.6, -0.1, 0.86, 0, 0.84, 0.34),
+        part6(0.95, 0.36, 1, 0.5, 1, 0.68),
+        part6(1, 0.86, 0.94, 1, 0.82, 1),
       ];
     }
     case 'bang':
@@ -283,6 +298,168 @@ export function shapeOutline(shape: NodeShape, box: Box): PathCommand[] {
         [x, bottom],
       );
     }
+    case 'ellipse':
+      return ellipse(box);
+    case 'pentagon':
+      return part([0.5, 0], [1, 0.4], [0.82, 1], [0.18, 1], [0, 0.4]);
+    case 'octagon': {
+      const c = Math.min(w, h) * 0.28;
+      return polygon(
+        [x + c, y],
+        [right - c, y],
+        [right, y + c],
+        [right, bottom - c],
+        [right - c, bottom],
+        [x + c, bottom],
+        [x, bottom - c],
+        [x, y + c],
+      );
+    }
+    case 'star':
+      return part(
+        ...Array.from({ length: 10 }, (_, i): [number, number] => {
+          const [angle, r] = [(i * PI) / 5 - PI / 2, i % 2 ? 0.6 : 1];
+          // A five-pointed star reaches 0.951 to each side and 0.809 down.
+          return [0.5 + (r * cos(angle)) / 1.902, (1 + r * sin(angle)) / 1.809];
+        }),
+      );
+    case 'plus':
+      return part(
+        ...([
+          [0.28, 0],
+          [0.72, 0],
+          [0.72, 0.25],
+          [1, 0.25],
+          [1, 0.75],
+          [0.72, 0.75],
+          [0.72, 1],
+          [0.28, 1],
+          [0.28, 0.75],
+          [0, 0.75],
+          [0, 0.25],
+          [0.28, 0.25],
+        ] as [number, number][]),
+      );
+    case 'heart':
+      return [
+        ['M', cx, bottom],
+        part6(0.2, 0.8, 0, 0.6, 0, 0.32),
+        part6(0, 0.12, 0.12, 0, 0.27, 0),
+        part6(0.38, 0, 0.46, 0.06, 0.5, 0.16),
+        part6(0.54, 0.06, 0.62, 0, 0.73, 0),
+        part6(0.88, 0, 1, 0.12, 1, 0.32),
+        part6(1, 0.6, 0.8, 0.8, 0.5, 1),
+      ];
+    case 'shield':
+      return [
+        ['M', cx, y],
+        part6(0.62, 0.07, 0.8, 0.1, 1, 0.1),
+        ['L', right, y + h * 0.5],
+        part6(1, 0.78, 0.76, 0.92, 0.5, 1),
+        part6(0.24, 0.92, 0, 0.78, 0, 0.5),
+        ['L', x, y + h * 0.1],
+        part6(0.2, 0.1, 0.38, 0.07, 0.5, 0),
+      ];
+    case 'arrow-right':
+    case 'arrow-left':
+    case 'arrow-both': {
+      const [head, edge] = [h * 0.4, h * 0.18];
+      const pointRight: [number, number][] = [
+        [right - head, y + edge],
+        [right - head, y],
+        [right, cy],
+        [right - head, bottom],
+        [right - head, bottom - edge],
+      ];
+      const pointLeft: [number, number][] = [
+        [x + head, bottom - edge],
+        [x + head, bottom],
+        [x, cy],
+        [x + head, y],
+        [x + head, y + edge],
+      ];
+      return polygon(
+        ...(shape === 'arrow-left'
+          ? ([
+              [right, y + edge],
+              [right, bottom - edge],
+            ] as [number, number][])
+          : pointRight),
+        ...(shape === 'arrow-right'
+          ? ([
+              [x, bottom - edge],
+              [x, y + edge],
+            ] as [number, number][])
+          : pointLeft),
+      );
+    }
+    case 'chevron':
+      return polygon(
+        [x, y],
+        [right - h / 3, y],
+        [right, cy],
+        [right - h / 3, bottom],
+        [x, bottom],
+        [x + h / 3, cy],
+      );
+    case 'ticket':
+      return [
+        ['M', x, y],
+        ['L', right, y],
+        ['L', right, cy - 7],
+        ...arc(right, cy, 7, 7, -PI / 2, (-3 * PI) / 2),
+        ['L', right, bottom],
+        ['L', x, bottom],
+        ['L', x, cy + 7],
+        ...arc(x, cy, 7, 7, PI / 2, -PI / 2),
+      ];
+    case 'speech': {
+      const bubble = roundedRect({ x, y, width: w, height: h - TAIL }, 9);
+      // The tail hangs from the lower edge, which is the sixth step of a rounded rectangle.
+      const tail = polygon([x + 34, bottom - TAIL], [x + 18, bottom], [x + 20, bottom - TAIL]);
+      return [
+        ...bubble.slice(0, 5),
+        ...tail.map(([, px, py]) => ['L', px!, py!] as const),
+        ...bubble.slice(5),
+      ];
+    }
+    case 'laptop':
+      return polygon(
+        [x + 10, y],
+        [right - 10, y],
+        [right - 10, bottom - BASE],
+        [right, bottom - BASE],
+        [right - 6, bottom],
+        [x + 6, bottom],
+        [x, bottom - BASE],
+        [x + 10, bottom - BASE],
+      );
+    case 'cube':
+      return polygon(
+        [x, y + DEPTH],
+        [x + DEPTH, y],
+        [right, y],
+        [right, bottom - DEPTH],
+        [right - DEPTH, bottom],
+        [x, bottom],
+      );
+    case 'house':
+      return polygon([cx, y], [right, y + ROOF], [right, bottom], [x, bottom], [x, y + ROOF]);
+    case 'gear':
+      return part(
+        ...Array.from({ length: 40 }, (_, i): [number, number] => {
+          // Ten teeth of four points each: up, across, down, along.
+          const angle = ((i + ((i % 4) - 1.5) * 0.12) * PI) / 20;
+          const r = i % 4 === 1 || i % 4 === 2 ? 0.5 : 0.43;
+          return [0.5 + r * cos(angle), 0.5 + r * sin(angle)];
+        }),
+      );
+    case 'server':
+      return roundedRect(box, 5);
+    case 'phone':
+      return roundedRect(box, 12);
+    case 'envelope':
+      return roundedRect(box, 4);
     case 'fork':
       return roundedRect(box, 3);
     case 'data-store':
@@ -373,6 +550,14 @@ const INSETS: Partial<Record<NodeShape, Insets>> = {
   comment: [0, 0, 0, 8],
   'comment-right': [0, 8, 0, 0],
   'comment-both': [0, 8, 0, 8],
+  ticket: [0, 8, 0, 8],
+  speech: [0, 0, TAIL, 0],
+  server: [RACK, 0, RACK, 0],
+  phone: [RACK, 0, RACK, 0],
+  laptop: [0, 14, BASE, 14],
+  cube: [DEPTH, DEPTH, 0, 0],
+  house: [ROOF, 0, 0, 0],
+  envelope: [14, 0, 0, 0],
 };
 
 /** How far the middle of a shape's content is from the middle of its box. */
@@ -380,6 +565,12 @@ export function contentOffset(shape: NodeShape, height: number): Point {
   if (shape === 'cloud') return { x: 0, y: height * 0.1 };
   if (shape === 'triangle') return { x: 0, y: height / 4 };
   if (shape === 'triangle-down') return { x: 0, y: -height / 4 };
+  if (shape === 'pentagon') return { x: 0, y: height * 0.1 };
+  if (shape === 'star') return { x: 0, y: height * 0.05 };
+  if (shape === 'heart') return { x: 0, y: -height * 0.1 };
+  if (shape === 'shield') return { x: 0, y: -height * 0.05 };
+  if (shape === 'arrow-right') return { x: -height * 0.12, y: 0 };
+  if (shape === 'arrow-left') return { x: height * 0.12, y: 0 };
   if (shape === 'delay') return { x: -height / 8, y: 0 };
   const [top, right, bottom, left] = INSETS[shape] ?? [0, 0, 0, 0];
   return { x: (left - right) / 2, y: (top - bottom) / 2 };
@@ -407,6 +598,29 @@ export function sizeAround(
     case 'triangle':
     case 'triangle-down':
       return size(textWidth * 2 + 24, height * 2);
+    case 'ellipse':
+      return size(width * 1.3, height * 1.4);
+    case 'pentagon':
+      return size(width * 1.4, height * 1.6);
+    case 'octagon':
+      return size(width + height / 3, height * 1.15);
+    case 'star':
+      return size(width * 2, height * 2.3);
+    case 'plus':
+      return size(width * 1.1, height * 2);
+    case 'heart':
+      return size(width * 1.45, height * 1.9);
+    case 'shield':
+      return size(width * 1.2, height * 1.6);
+    case 'arrow-right':
+    case 'arrow-left':
+      return size(width + height * 0.7, height * 1.55);
+    case 'arrow-both':
+      return size(width + height * 1.3, height * 1.55);
+    case 'chevron':
+      return size(width + (height * 2) / 3, height);
+    case 'gear':
+      return size(width * 1.5, height * 1.75);
     case 'start':
     case 'junction':
       return size(16, 16);

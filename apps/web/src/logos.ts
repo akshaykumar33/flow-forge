@@ -103,16 +103,57 @@ export interface CatalogEntry {
   /** A node with this label shows this logo. */
   label: string;
   file: string;
+  /** For logos no label earns by itself: the name to write in the source. */
+  icon?: string;
 }
 
-let catalog: Promise<CatalogEntry[]> | undefined;
+/** A general icon and the words that find it. */
+export type IconEntry = readonly [name: string, words: string];
 
-/** Every logo there is, loaded when first asked for. */
-export function loadCatalog(): Promise<CatalogEntry[]> {
-  catalog ??= fetch(logoUrl('catalog.json')).then((response) => {
-    if (!response.ok) throw new Error(`The logo list did not load (${response.status}).`);
-    return response.json() as Promise<CatalogEntry[]>;
-  });
+const FOLDERS: Readonly<Record<string, string>> = {
+  ph: 'ph',
+  logos: 'brands',
+  aws: 'aws',
+  azure: 'azure',
+  gcp: 'gcp',
+};
+
+/** The file for an icon named in the source, such as `ph:bell-duotone`. */
+export function iconFile(icon: string): string | undefined {
+  const [pack, name] = icon.split(':') as [string, string];
+  const folder = Object.hasOwn(FOLDERS, pack) ? FOLDERS[pack] : undefined;
+  // Phosphor names end in their weight. FlowForge draws them all in one, so icons match.
+  const file = pack === 'ph' ? name.replace(/-(?:thin|light|bold|fill|duotone)$/, '') : name;
+  return folder && `${folder}/${file}.svg`;
+}
+
+/** What to write in the source to show this logo on any node. */
+export const iconOf = ({ file, icon }: CatalogEntry) =>
+  icon ??
+  file
+    .replace(/\.svg$/, '')
+    .replace(/^(\w+)\//, (_, set) => `${set === 'brands' ? 'logos' : set}:`);
+
+/** General icons take the diagram's colours. Logos keep their own. */
+export const isGeneralIcon = (file: string) => file.startsWith('ph/');
+
+interface Catalog {
+  logos: CatalogEntry[];
+  icons: IconEntry[];
+}
+let catalog: Promise<Catalog> | undefined;
+
+/** Every logo and icon there is, loaded when first asked for. */
+export function loadCatalog(): Promise<Catalog> {
+  const list = async (file: string) => {
+    const response = await fetch(logoUrl(file));
+    if (!response.ok) throw new Error(`${file} did not load (${response.status}).`);
+    return response.json() as Promise<unknown>;
+  };
+  catalog ??= Promise.all([list('catalog.json'), list('icons.json')]).then(([logos, icons]) => ({
+    logos: logos as CatalogEntry[],
+    icons: icons as IconEntry[],
+  }));
   catalog.catch(() => (catalog = undefined));
   return catalog;
 }
@@ -154,12 +195,18 @@ export class LogoLibrary {
     });
     const index = await this.index;
     const found = new Map<string, { file: string; svg: string }>();
-    if (!index) return found;
     await Promise.all(
       model.nodes.map(async (node) => {
-        const file = logoFor(model, node, index);
-        const svg = file && (await this.load(file));
-        if (file && svg) found.set(node.id, { file, svg });
+        // What the source asks for by name comes first. If there is no such icon, guess as usual.
+        for (const file of [
+          node.icon && iconFile(node.icon),
+          index && logoFor(model, node, index),
+        ]) {
+          const svg = file && (await this.load(file));
+          if (!file || !svg) continue;
+          found.set(node.id, { file, svg });
+          return;
+        }
       }),
     );
     return found;

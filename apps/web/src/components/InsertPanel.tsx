@@ -1,17 +1,22 @@
 'use client';
 
-import { MagnifyingGlass } from '@phosphor-icons/react';
-import { shapePreview } from '@flowforge/renderer';
+import { LINE_MOTIONS, NODE_MOTIONS } from '@flowforge/core';
+import { linePreview, nodeMotionPreview, shapePreview } from '@flowforge/renderer';
+import { MagnifyingGlass, Prohibit } from '@phosphor-icons/react';
 import { RadioGroup } from 'radix-ui';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { afterSelection, DRAG_TYPE, insert, setDragged, type Item } from '../editing';
-import { loadCatalog, logoUrl, type CatalogEntry } from '../logos';
+import { DRAG_TYPE, placeOnSelection, setDragged, setIcon, type LibraryItem } from '../editing';
+import { iconOf, loadCatalog, logoUrl } from '../logos';
 import { sanitizeSvg } from '../sanitize';
-import { SHAPE_LIST } from '../shapes';
+import { LINE_MOTION_NAMES, LINES, NODE_MOTION_NAMES, SHAPE_LIST } from '../shapes';
 import { useEditor } from '../store';
+import { MaskIcon } from '../ui/Glyph';
 
 const SETS = [
   ['shapes', 'Shapes'],
+  ['lines', 'Lines'],
+  ['motion', 'Motion'],
+  ['icons', 'Icons'],
   ['aws', 'AWS'],
   ['azure', 'Azure'],
   ['gcp', 'Google'],
@@ -19,24 +24,168 @@ const SETS = [
 ] as const;
 type SetId = (typeof SETS)[number][0];
 
+/** Search results drawn per kind at first, so that one large collection cannot hide the rest. */
+const PER_KIND = 12;
+/** The panel closes with its tab. It opens again where it was. */
+let lastSet: SetId = 'shapes';
+
 /** Tiles drawn at first. Hundreds of images at once make the panel stutter. */
 const PAGE = 60;
 
-const words = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-/** Every typed word starts a word of the name, or the name without its spaces contains it all. */
-function matches(name: string, query: string): boolean {
-  const typed = words(query);
-  const own = words(name);
+interface Entry {
+  key: string;
+  set: SetId;
+  name: string;
+  /** Other words that find it. */
+  words: string;
+  item: LibraryItem;
+  /** Its picture alone, for a node that is already there. */
+  icon?: string;
+  picture: () => ReactNode;
+}
+
+const wordsOf = (text: string) => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/**
+ * How well an entry fits what was typed, lower being better: its name, words in its name, then
+ * words about it. Undefined when it does not fit.
+ */
+function rank(entry: Entry, typed: string[]): number | undefined {
+  const name = wordsOf(entry.name);
+  const starts = (words: string[]) => typed.every((t) => words.some((w) => w.startsWith(t)));
+  const whole = typed.join('');
+  if (name.join('') === whole) return 0;
+  if (starts(name)) return name[0]!.startsWith(typed[0]!) ? 1 : 2;
+  if (name.join('').includes(whole)) return 3;
+  return starts([...name, ...wordsOf(entry.words)]) ? 4 : undefined;
+}
+
+function Drawing({ svg }: { svg: string }) {
+  const html = useMemo(() => ({ __html: sanitizeSvg(svg) }), [svg]);
   return (
-    typed.every((t) => own.some((w) => w.startsWith(t))) || own.join('').includes(typed.join(''))
+    <span
+      aria-hidden
+      className="h-10 w-14 [&_svg]:h-full [&_svg]:w-full"
+      // Drawn by the renderer from fixed names, and sanitised again.
+      dangerouslySetInnerHTML={html}
+    />
   );
 }
 
-function Tile({ item, name, children }: { item: Item; name: string; children: ReactNode }) {
+const still = () => (
+  <span className="grid h-10 place-items-center">
+    <Prohibit aria-hidden className="size-5 text-muted" />
+  </span>
+);
+const ONE_WAY = { stroke: 'solid', arrowStart: 'none', arrowEnd: 'arrow' } as const;
+
+/** What FlowForge draws itself. Logos and icons are lists that load when first needed. */
+const DRAWN: Entry[] = [
+  ...SHAPE_LIST.map(([shape, name]): Entry => ({
+    key: `shape ${shape}`,
+    set: 'shapes',
+    name,
+    words: `${shape} shape`,
+    item: { type: 'node', label: name.split(',')[0]!, shape },
+    picture: () => <Drawing svg={shapePreview(shape)} />,
+  })),
+  ...LINES.map(({ id, name, words, ...line }): Entry => ({
+    key: `line ${id}`,
+    set: 'lines',
+    name,
+    words,
+    // A corner style keeps the rest of the line as it is.
+    item: { type: 'line', line: line.bend ? { bend: line.bend } : line },
+    picture: () => <Drawing svg={linePreview(line, id)} />,
+  })),
+  ...LINE_MOTIONS.map((motion): Entry => ({
+    key: `line-motion ${motion}`,
+    set: 'motion',
+    name: LINE_MOTION_NAMES[motion],
+    words: 'animation animated moving motion line connection',
+    item: { type: 'line-motion', motion },
+    picture: () => <Drawing svg={linePreview({ ...ONE_WAY, motion }, `motion-${motion}`)} />,
+  })),
+  {
+    key: 'line-motion none',
+    set: 'motion',
+    name: 'Still line',
+    words: 'stop no animation motion connection',
+    item: { type: 'line-motion', motion: 'none' },
+    picture: still,
+  },
+  ...NODE_MOTIONS.map((motion): Entry => ({
+    key: `node-motion ${motion}`,
+    set: 'motion',
+    name: NODE_MOTION_NAMES[motion],
+    words: 'animation animated moving motion node box effect',
+    item: { type: 'node-motion', motion },
+    picture: () => <Drawing svg={nodeMotionPreview(motion)} />,
+  })),
+  {
+    key: 'node-motion none',
+    set: 'motion',
+    name: 'Still node',
+    words: 'stop no animation motion box',
+    item: { type: 'node-motion', motion: 'none' },
+    picture: still,
+  },
+];
+
+const title = (name: string) => {
+  const words = name.replaceAll('-', ' ');
+  return words[0]!.toUpperCase() + words.slice(1);
+};
+
+async function loadEntries(): Promise<Entry[]> {
+  const { logos, icons } = await loadCatalog();
+  return [
+    ...icons.map(([id, words]): Entry => ({
+      key: `icon ${id}`,
+      set: 'icons',
+      name: title(id),
+      words,
+      icon: `ph:${id}-duotone`,
+      item: { type: 'node', label: title(id), shape: 'rectangle', icon: `ph:${id}-duotone` },
+      picture: () => (
+        <span className="grid h-10 place-items-center">
+          <MaskIcon file={`ph/${id}.svg`} className="size-7" />
+        </span>
+      ),
+    })),
+    ...logos.map((logo): Entry => ({
+      key: `logo ${logo.file}`,
+      set: logo.set,
+      name: logo.name,
+      words: `${logo.label} logo`,
+      icon: iconOf(logo),
+      item: {
+        type: 'node',
+        label: logo.label,
+        shape: 'rectangle',
+        ...(logo.icon && { icon: logo.icon }),
+      },
+      picture: () => (
+        <span className="grid size-10 place-items-center rounded-lg bg-white p-1.5">
+          <img
+            src={logoUrl(logo.file)}
+            alt=""
+            loading="lazy"
+            draggable={false}
+            className="max-h-full max-w-full"
+          />
+        </span>
+      ),
+    })),
+  ];
+}
+
+function Tile({ entry, choosing }: { entry: Entry; choosing: boolean }) {
+  const { item, name, icon } = entry;
   return (
     <button
       type="button"
-      draggable
+      draggable={!choosing}
       title={name}
       onDragStart={(e) => {
         setDragged(item);
@@ -44,68 +193,77 @@ function Tile({ item, name, children }: { item: Item; name: string; children: Re
         e.dataTransfer.effectAllowed = 'copy';
       }}
       onDragEnd={() => setDragged(undefined)}
-      onClick={() => void insert(item, afterSelection())}
-      className="flex min-w-0 cursor-grab flex-col items-center gap-1.5 rounded-xl px-1 pb-2 pt-3 hover:bg-hover active:cursor-grabbing"
+      onClick={() => void (choosing && icon ? setIcon(icon) : placeOnSelection(item))}
+      className={`flex min-w-0 flex-col items-center gap-1.5 rounded-xl px-1 pb-2 pt-3 hover:bg-hover ${choosing ? '' : 'cursor-grab active:cursor-grabbing'}`}
     >
-      {children}
+      {entry.picture()}
       <span className="w-full truncate text-center text-xs text-muted">{name}</span>
     </button>
   );
 }
 
-function Section({
-  name,
-  heading,
-  count,
-  children,
-}: {
-  name: string;
-  heading: boolean;
-  count: number;
-  children: ReactNode;
-}) {
-  return count === 0 ? null : (
-    <section aria-label={name} className="mb-5">
-      {heading && <h3 className="mb-1 px-1 text-xs text-muted">{name}</h3>}
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-1">{children}</div>
-    </section>
-  );
-}
-
 /** Everything that can be put in a diagram: drag it onto the canvas, or click it. */
 export function InsertPanel() {
-  const [set, setSet] = useState<SetId>('shapes');
+  const [chosen, setSet] = useState<SetId>(lastSet);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(PAGE);
-  const [catalog, setCatalog] = useState<CatalogEntry[] | 'failed'>();
-  const after = useEditor((s) => s.model?.nodes.find((n) => n.id === s.selectedId));
-  const searching = query.trim() !== '';
+  const [loaded, setLoaded] = useState<Entry[] | 'failed'>();
+  const node = useEditor((s) => s.model?.nodes.find((n) => n.id === s.selectedId));
+  const line = useEditor((s) => s.selectedEdgeId !== undefined);
+  const iconFor = useEditor((s) => s.model?.nodes.find((n) => n.id === s.iconFor));
+  const setIconFor = useEditor((s) => s.setIconFor);
 
-  const needed = searching || set !== 'shapes';
+  const choosing = iconFor !== undefined;
+  const typed = useMemo(() => wordsOf(query), [query]);
+  const searching = typed.length > 0;
+  const sets = choosing ? SETS.slice(3) : SETS;
+  const set = sets.some(([id]) => id === chosen) ? chosen : 'icons';
+
+  const drawn = DRAWN.some((e) => e.set === set);
+  const needed = searching || !drawn;
   useEffect(() => {
-    if (!needed || Array.isArray(catalog)) return;
-    loadCatalog().then(setCatalog, () => setCatalog('failed'));
-  }, [needed, catalog]);
+    if (!needed || Array.isArray(loaded)) return;
+    loadEntries().then(setLoaded, () => setLoaded('failed'));
+  }, [needed, loaded]);
 
-  const shapes = useMemo(
-    () => SHAPE_LIST.filter(([id, name]) => matches(`${name} ${id}`, query)),
-    [query],
-  );
-  const logos = useMemo(
-    () =>
-      Array.isArray(catalog)
-        ? catalog.filter((c) =>
-            searching ? matches(`${c.label} ${c.name}`, query) : c.set === set,
-          )
-        : [],
-    [catalog, searching, query, set],
-  );
-  const showShapes = searching || set === 'shapes';
-  const shown = logos.slice(0, limit);
+  const found = useMemo(() => {
+    const all = [...(choosing ? [] : DRAWN), ...(Array.isArray(loaded) ? loaded : [])];
+    if (!searching) return all.filter((e) => e.set === set);
+    return all
+      .map((entry) => ({ entry, fit: rank(entry, typed) }))
+      .filter((x): x is { entry: Entry; fit: number } => x.fit !== undefined)
+      .sort((a, b) => a.fit - b.fit)
+      .map(({ entry }) => entry);
+  }, [choosing, loaded, searching, set, typed]);
+  const sections = searching
+    ? SETS.map(([id, name]) => ({ name, entries: found.filter((e) => e.set === id) }))
+        .filter(({ entries }) => entries.length > 0)
+        // The kind with the best match first.
+        .sort((a, b) => found.indexOf(a.entries[0]!) - found.indexOf(b.entries[0]!))
+        .map(({ name, entries }) => ({
+          name,
+          entries: entries.slice(0, (limit / PAGE) * PER_KIND),
+        }))
+    : [{ name: SETS.find(([id]) => id === set)![1], entries: found.slice(0, limit) }];
+  const left = found.length - sections.reduce((sum, { entries }) => sum + entries.length, 0);
 
   return (
     <div className="flex h-full flex-col">
       <div className="px-5 pb-3">
+        {choosing && (
+          <div className="mb-3 flex items-center gap-3 rounded-xl bg-accent-soft py-2 pl-3 pr-2">
+            <p className="min-w-0 flex-1 truncate text-[13px]">
+              Icon for {iconFor.label || iconFor.id}
+            </p>
+            <button
+              type="button"
+              className="h-7 rounded-full px-2.5 text-xs text-muted hover:text-ink"
+              onClick={() => setIconFor(undefined)}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
         <div className="relative">
           <MagnifyingGlass
             aria-hidden
@@ -113,8 +271,10 @@ export function InsertPanel() {
           />
           <input
             type="search"
-            aria-label="Search shapes and logos"
-            placeholder="Search 1,700 shapes and logos"
+            aria-label="Search the library"
+            placeholder={
+              choosing ? 'Search icons and logos' : 'Search shapes, lines, icons, motion'
+            }
             className="field pl-9"
             value={query}
             onChange={(e) => {
@@ -128,16 +288,17 @@ export function InsertPanel() {
             aria-label="Collection"
             value={set}
             onValueChange={(id) => {
-              setSet(id as SetId);
+              lastSet = id as SetId;
+              setSet(lastSet);
               setLimit(PAGE);
             }}
-            className="mt-3 flex flex-wrap gap-1"
+            className="-mx-1.5 mt-3 flex flex-wrap"
           >
-            {SETS.map(([id, name]) => (
+            {sets.map(([id, name]) => (
               <RadioGroup.Item
                 key={id}
                 value={id}
-                className="h-7 rounded-full px-2.5 text-xs text-muted hover:text-ink data-[state=checked]:bg-hover data-[state=checked]:font-medium data-[state=checked]:text-ink"
+                className="h-7 rounded-full px-[7px] text-xs text-muted hover:text-ink data-[state=checked]:bg-hover data-[state=checked]:font-medium data-[state=checked]:text-ink"
               >
                 {name}
               </RadioGroup.Item>
@@ -146,67 +307,45 @@ export function InsertPanel() {
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4">
-        {showShapes && (
-          <Section name="Shapes" heading={searching} count={shapes.length}>
-            {shapes.map(([shape, name]) => (
-              <Tile key={shape} name={name} item={{ label: name.split(',')[0]!, shape }}>
-                <span
-                  aria-hidden
-                  className="h-10 w-14 [&_svg]:h-full [&_svg]:w-full"
-                  dangerouslySetInnerHTML={{ __html: sanitizeSvg(shapePreview(shape)) }}
-                />
-              </Tile>
-            ))}
-          </Section>
-        )}
-        {needed && (
-          <Section
-            name={searching ? 'Logos' : SETS.find(([id]) => id === set)![1]}
-            heading={searching}
-            count={shown.length}
-          >
-            {shown.map((logo) => (
-              <Tile
-                key={logo.file}
-                name={logo.name}
-                item={{ label: logo.label, shape: 'rectangle' }}
-              >
-                <span className="grid size-10 place-items-center rounded-lg bg-white p-1.5">
-                  <img
-                    src={logoUrl(logo.file)}
-                    alt=""
-                    loading="lazy"
-                    draggable={false}
-                    className="max-h-full max-w-full"
-                  />
-                </span>
-              </Tile>
-            ))}
-          </Section>
-        )}
-        {needed && logos.length > limit && (
+        {sections.map(({ name, entries }) => (
+          <section key={name} aria-label={name} className="mb-5">
+            {searching && <h3 className="mb-1 px-1 text-xs text-muted">{name}</h3>}
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-1">
+              {entries.map((entry) => (
+                <Tile key={entry.key} entry={entry} choosing={choosing} />
+              ))}
+            </div>
+          </section>
+        ))}
+        {left > 0 && (
           <button
             type="button"
             className="button mb-5 w-full"
             onClick={() => setLimit(limit + 4 * PAGE)}
           >
-            Show more ({logos.length - limit} left)
+            Show more ({left.toLocaleString('en')} left)
           </button>
         )}
-        {needed && catalog === undefined && <p className="px-1 text-muted">Loading logos…</p>}
-        {needed && catalog === 'failed' && (
+        {needed && loaded === undefined && (
+          <p className="px-1 text-muted">Loading icons and logos…</p>
+        )}
+        {needed && loaded === 'failed' && (
           <p className="px-1 text-muted">
-            The logos did not load. Check your connection, then search again.
+            The icons did not load. Check your connection, then search again.
           </p>
         )}
-        {searching && Array.isArray(catalog) && shapes.length + logos.length === 0 && (
+        {searching && Array.isArray(loaded) && found.length === 0 && (
           <p className="px-1 text-muted">Nothing is called that. Try a shorter word.</p>
         )}
       </div>
       <p className="shrink-0 border-t border-line px-5 py-3 text-xs text-muted">
-        {after
-          ? `Click to add after ${after.label || after.id}, or drag onto the diagram.`
-          : 'Drag onto the diagram, or click to add. FlowForge arranges it for you.'}
+        {choosing
+          ? 'Click a picture to use it on this node.'
+          : line
+            ? 'Click a line or a motion to change the selected connection.'
+            : node
+              ? `Click to add after ${node.label || node.id}, or drag onto the diagram.`
+              : 'Drag onto the diagram, or click to add. FlowForge arranges it for you.'}
       </p>
     </div>
   );

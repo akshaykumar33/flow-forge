@@ -129,6 +129,9 @@ importers:
       '@iconify-json/logos':
         specifier: ^1.2.21
         version: 1.2.21
+      '@phosphor-icons/core':
+        specifier: ^2.1.1
+        version: 2.1.1
       '@tailwindcss/postcss':
         specifier: ^4.3.3
         version: 4.3.3

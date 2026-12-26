@@ -1,13 +1,13 @@
 'use client';
 
-import type { GraphEdge } from '@flowforge/core';
+import type { Bend, GraphEdge, LineMotion } from '@flowforge/core';
 import { flattenOutline, type Box, type LayoutResult, type Point } from '@flowforge/layout';
 import { connectorPath } from '@flowforge/renderer';
 import { Trash } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
-import { change, insert, removeSelection, STEP } from '../editing';
+import { change, getDragged, insert, removeSelection, STEP } from '../editing';
 import { distanceTo, pathData } from '../flow/geometry';
-import { sourceLabel } from '../shapes';
+import { LINE_MOTION_NAMES, sourceLabel } from '../shapes';
 import { useEditor } from '../store';
 import { IconButton } from '../ui/IconButton';
 import { Select } from '../ui/Select';
@@ -31,6 +31,9 @@ export function edgeAt(layout: LayoutResult, point: Point, reach: number): strin
     .filter(({ far }) => far <= reach)
     .sort((a, b) => a.far - b.far)[0]?.id;
 }
+
+/** How near a connection a library item must be dropped to land on it, in screen pixels. */
+export const DROP_REACH = 16;
 
 function Ring({ box, radius = 11 }: { box: Box; radius?: number }) {
   return (
@@ -85,10 +88,16 @@ export function DiagramTools({ layout, zoom, dropAt, toDiagram }: Props) {
   const box = selectedId === undefined ? undefined : layout.nodes[selectedId];
   const at = link?.moved ? link.to : dropAt;
   const over = at && hit(layout, at);
+  // Lines and their motions can land on a connection as well.
+  const overEdge =
+    dropAt && over?.nodeId === undefined && getDragged()?.type.startsWith('line')
+      ? edgeAt(layout, dropAt, DROP_REACH / zoom)
+      : undefined;
   const target =
-    over?.nodeId !== undefined
+    overEdge === undefined &&
+    (over?.nodeId !== undefined
       ? over.nodeId !== link?.from && layout.nodes[over.nodeId]
-      : over?.groupId !== undefined && layout.groups[over.groupId];
+      : over?.groupId !== undefined && layout.groups[over.groupId]);
 
   const begin = (e: PointerEvent<HTMLElement>, from: string) => {
     e.stopPropagation();
@@ -117,7 +126,9 @@ export function DiagramTools({ layout, zoom, dropAt, toDiagram }: Props) {
   };
 
   const origin = link && layout.nodes[link.from];
-  const edge = selectedEdgeId === undefined ? undefined : layout.edges[selectedEdgeId];
+  const edgeId = overEdge ?? selectedEdgeId;
+  const edge = edgeId === undefined ? undefined : layout.edges[edgeId];
+  const bend = model?.edges.find((e) => e.id === edgeId)?.bend ?? look.connectors;
   const renaming = model?.nodes.find((n) => n.id === renamingId);
   const renamingBox = renaming && layout.nodes[renaming.id];
 
@@ -133,7 +144,7 @@ export function DiagramTools({ layout, zoom, dropAt, toDiagram }: Props) {
         {edge && (
           <path
             data-testid="selected-edge"
-            d={pathData(flattenOutline(connectorPath(edge.points, look.connectors)))}
+            d={pathData(flattenOutline(connectorPath(edge.points, bend)))}
             fill="none"
             stroke="var(--accent)"
             strokeOpacity={0.45}
@@ -248,7 +259,19 @@ const ENDS = [
   { value: 'arrow arrow', name: 'Both ends' },
   { value: 'none none', name: 'No arrow' },
   { value: 'none circle', name: 'Dot' },
+  { value: 'circle circle', name: 'Two dots' },
   { value: 'none cross', name: 'Cross' },
+  { value: 'cross cross', name: 'Two crosses' },
+];
+const BENDS: { value: Bend | 'auto'; name: string }[] = [
+  { value: 'auto', name: 'As theme' },
+  { value: 'sharp', name: 'Sharp' },
+  { value: 'rounded', name: 'Rounded' },
+  { value: 'curved', name: 'Curved' },
+];
+const MOTIONS = [
+  { value: 'none', name: 'Still' },
+  ...Object.entries(LINE_MOTION_NAMES).map(([value, name]) => ({ value, name })),
 ];
 
 /** For the selected connection. Sits above the player, where a fitted diagram leaves room. */
@@ -264,13 +287,13 @@ export function EdgeBar() {
     <div
       role="group"
       aria-label="Connection"
-      className="floating absolute bottom-[70px] left-1/2 z-10 grid w-[min(420px,calc(100%-24px))] -translate-x-1/2 grid-cols-[1fr_92px_104px_auto] items-center gap-1.5 rounded-xl p-1.5"
+      className="floating absolute bottom-[70px] left-1/2 z-10 grid w-[min(640px,calc(100%-24px))] -translate-x-1/2 grid-cols-[1fr_1fr_1fr_auto] lg:grid-cols-[1fr_92px_108px_104px_120px_auto] items-center gap-1.5 rounded-xl p-1.5"
     >
       <input
         key={`${edge.id} ${edge.label}`}
         aria-label="Connection label"
         placeholder="Label"
-        className="field min-w-0"
+        className="field col-span-3 min-w-0 lg:col-span-1"
         defaultValue={edge.label}
         onBlur={(e) => save(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && save(e.currentTarget.value)}
@@ -295,6 +318,22 @@ export function EdgeBar() {
           ];
           void change({ type: 'set-edge', id: edge.id, arrowStart, arrowEnd });
         }}
+      />
+      <Select
+        label="Corners"
+        value={edge.bend ?? 'auto'}
+        options={BENDS}
+        onChange={(bend) =>
+          void change({ type: 'set-edge', id: edge.id, bend: bend as Bend | 'auto' })
+        }
+      />
+      <Select
+        label="Motion"
+        value={edge.motion ?? 'none'}
+        options={MOTIONS}
+        onChange={(motion) =>
+          void change({ type: 'set-edge', id: edge.id, motion: motion as LineMotion | 'none' })
+        }
       />
       <IconButton label="Delete connection" onClick={() => void removeSelection()}>
         <Trash aria-hidden weight="duotone" />

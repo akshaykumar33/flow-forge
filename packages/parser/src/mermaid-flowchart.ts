@@ -13,12 +13,22 @@ import type {
   GraphNode,
   NodeShape,
 } from '@flowforge/core';
-import { MODEL_VERSION } from '@flowforge/core';
+import {
+  FIGURES,
+  ICON,
+  LINE_MOTIONS,
+  MODEL_VERSION,
+  NODE_MOTIONS,
+  type Bend,
+} from '@flowforge/core';
 import { SHAPE_BY_NAME } from './shape-names.js';
 
 /** The subset of Mermaid's FlowDB we rely on, typed by observation of mermaid@12.2.0. */
 export interface MermaidFlowDb {
-  getVertices(): Map<string, { id: string; text?: string; type?: string }>;
+  getVertices(): Map<
+    string,
+    { id: string; text?: string; type?: string; icon?: string; classes?: string[] }
+  >;
   getEdges(): {
     id?: string;
     start: string;
@@ -26,6 +36,10 @@ export interface MermaidFlowDb {
     text?: string;
     type?: string;
     stroke?: string;
+    animate?: boolean;
+    animation?: string;
+    interpolate?: string;
+    classes?: string[];
   }[];
   getSubGraphs(): { id: string; title?: string; nodes: string[]; dir?: string }[];
   getDirection(): string | undefined;
@@ -77,6 +91,8 @@ export function flowDbToModel(db: MermaidFlowDb): { model: GraphModel; diagnosti
       id: vertex.id,
       label: toLabel(vertex.text ?? vertex.id),
       shape: toShape(vertex, diagnostics),
+      ...optional('icon', toIcon(vertex, diagnostics)),
+      ...optional('motion', fromClass(vertex.classes, 'motion', NODE_MOTIONS)),
       ...optional('groupId', parentOf.get(vertex.id)),
       inferences: [],
     });
@@ -92,6 +108,8 @@ export function flowDbToModel(db: MermaidFlowDb): { model: GraphModel; diagnosti
       stroke: STROKES[edge.stroke ?? 'normal'] ?? 'solid',
       arrowStart,
       arrowEnd,
+      ...optional('bend', toBend(edge.interpolate)),
+      ...optional('motion', toMotion(edge)),
     };
   });
 
@@ -108,7 +126,55 @@ export function flowDbToModel(db: MermaidFlowDb): { model: GraphModel; diagnosti
   };
 }
 
-function toShape(vertex: { id: string; type?: string }, diagnostics: Diagnostic[]): NodeShape {
+/**
+ * What Mermaid has no syntax for is written as a class, such as `motion-pulse`. Mermaid itself
+ * ignores classes it has no style for. The last one wins, as it does for styles.
+ */
+function fromClass<T extends string>(
+  classes: readonly string[] | undefined,
+  kind: 'shape' | 'motion',
+  known: readonly T[],
+): T | undefined {
+  return known
+    .map((name) => ({ name, at: (classes ?? []).lastIndexOf(`${kind}-${name}`) }))
+    .filter(({ at }) => at >= 0)
+    .sort((a, b) => b.at - a.at)[0]?.name;
+}
+
+function toMotion(edge: { animate?: boolean; animation?: string; classes?: string[] }) {
+  const named = fromClass(edge.classes, 'motion', LINE_MOTIONS);
+  if (named) return named;
+  if (edge.animation === 'slow') return 'slow';
+  return edge.animate || edge.animation === 'fast' ? 'flow' : undefined;
+}
+
+/** Mermaid names curves by their mathematics. FlowForge draws three kinds of corner. */
+function toBend(curve: string | undefined): Bend | undefined {
+  if (curve === undefined) return undefined;
+  if (curve === 'rounded') return 'rounded';
+  return /^(?:linear|step)/.test(curve) ? 'sharp' : 'curved';
+}
+
+function toIcon(
+  vertex: { id: string; icon?: string },
+  diagnostics: Diagnostic[],
+): string | undefined {
+  if (vertex.icon === undefined || ICON.test(vertex.icon)) return vertex.icon;
+  diagnostics.push({
+    severity: 'warning',
+    code: 'icon-unsupported',
+    message: `Icon "${vertex.icon}" on node "${vertex.id}" is not a pack and a name, such as "ph:bell".`,
+    elementId: vertex.id,
+  });
+  return undefined;
+}
+
+function toShape(
+  vertex: { id: string; type?: string; classes?: string[] },
+  diagnostics: Diagnostic[],
+): NodeShape {
+  const figure = fromClass(vertex.classes, 'shape', FIGURES);
+  if (figure !== undefined) return figure;
   if (vertex.type === undefined) return 'rectangle';
   const shape = SHAPE_BY_NAME.get(vertex.type);
   if (shape !== undefined) return shape;

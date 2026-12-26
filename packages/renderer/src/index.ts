@@ -9,9 +9,9 @@ export {
   type Look,
   type NodeColours,
 } from './look.js';
-export { shapePreview } from './preview.js';
+export { linePreview, nodeMotionPreview, shapePreview } from './preview.js';
 export { connectorPath } from './connectors.js';
 export { toneOf, type Tone } from './categories.js';
 export { GLYPHS, type GlyphName } from './glyphs.js';
-export { glyphBadge, glyphFor, glyphForLabel } from './icons.js';
+export { glyphBadge, parseGlyph, glyphFor, glyphForLabel } from './icons.js';
 export { escapeXml } from './escape.js';

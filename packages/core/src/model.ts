@@ -13,6 +13,36 @@ export const SourceRangeSchema = z.object({
 
 export const DirectionSchema = z.enum(['TB', 'BT', 'LR', 'RL']);
 
+/** Shapes FlowForge adds to Mermaid's own. In source they are a class: `class a shape-star`. */
+export const FIGURES = [
+  'ellipse',
+  'pentagon',
+  'octagon',
+  'star',
+  'plus',
+  'heart',
+  'shield',
+  'arrow-right',
+  'arrow-left',
+  'arrow-both',
+  'chevron',
+  'ticket',
+  'speech',
+  'server',
+  'phone',
+  'laptop',
+  'cube',
+  'house',
+  'gear',
+  'envelope',
+] as const;
+
+/** How a connection moves. `flow` and `slow` are Mermaid's own two animations. */
+export const LINE_MOTIONS = ['flow', 'slow', 'dots', 'comet', 'pulse'] as const;
+export const NODE_MOTIONS = ['pulse', 'glow', 'border', 'float', 'shake', 'blink'] as const;
+/** How a line turns corners. */
+export const BENDS = ['sharp', 'rounded', 'curved'] as const;
+
 export const NodeShapeSchema = z.enum([
   'rectangle',
   'rounded',
@@ -67,6 +97,7 @@ export const NodeShapeSchema = z.enum([
   'fork',
   'collate',
   'bolt',
+  ...FIGURES,
   'unknown',
 ]);
 
@@ -84,10 +115,16 @@ export const InferenceSchema = z.object({
   reason: z.string(),
 });
 
+/** Icon names become file names, so nothing else is let through. */
+export const ICON = /^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 export const NodeSchema = z.object({
   id: z.string().min(1),
   label: z.string(),
   shape: NodeShapeSchema,
+  /** A picture chosen in the source, as pack and name: `ph:bell-duotone`. */
+  icon: z.string().regex(ICON).optional(),
+  motion: z.enum(NODE_MOTIONS).optional(),
   groupId: z.string().min(1).optional(),
   sourceRange: SourceRangeSchema.optional(),
   inferences: z.array(InferenceSchema).default([]),
@@ -103,6 +140,9 @@ export const EdgeSchema = z.object({
   stroke: z.enum(['solid', 'dotted', 'thick', 'invisible']),
   arrowStart: ArrowHeadSchema,
   arrowEnd: ArrowHeadSchema,
+  /** Without one, the line follows the look of the diagram. */
+  bend: z.enum(BENDS).optional(),
+  motion: z.enum(LINE_MOTIONS).optional(),
   sourceRange: SourceRangeSchema.optional(),
 });
 
@@ -125,6 +165,10 @@ export const GraphModelSchema = z.object({
 export type SourceRange = z.infer<typeof SourceRangeSchema>;
 export type Direction = z.infer<typeof DirectionSchema>;
 export type NodeShape = z.infer<typeof NodeShapeSchema>;
+export type Figure = (typeof FIGURES)[number];
+export type LineMotion = (typeof LINE_MOTIONS)[number];
+export type NodeMotion = (typeof NODE_MOTIONS)[number];
+export type Bend = (typeof BENDS)[number];
 export type Provenance = z.infer<typeof ProvenanceSchema>;
 export type Inference = z.infer<typeof InferenceSchema>;
 export type GraphNode = z.infer<typeof NodeSchema>;

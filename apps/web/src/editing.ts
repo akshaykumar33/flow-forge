@@ -1,10 +1,13 @@
-import { isSymbol, type NodeShape } from '@flowforge/core';
-import { editSource, isSafeId, parse, type Edit } from '@flowforge/parser';
+import { isSymbol, type LineMotion, type NodeMotion, type NodeShape } from '@flowforge/core';
+import { editSource, isSafeId, parse, type Edit, type LineStyle } from '@flowforge/parser';
 import { toast } from 'sonner';
 import { useEditor } from './store';
 
 /** Text that only exists in the source, which writing the diagram again would lose. */
 const ONLY_IN_TEXT = /%%|:::|^\s*(?:style|classDef|class|linkStyle|click)\s/m;
+
+/** Lines FlowForge writes itself, and keeps when it writes the diagram again. */
+const OURS = /^\s*class\s+[\w-]+\s+(?:shape|motion)-[a-z-]+\s*;?\s*$/gm;
 
 /** One at a time, so quick clicks build on each other instead of on the same text. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -17,11 +20,8 @@ export function change(make: Edit | ((source: string) => Edit)): Promise<boolean
   const run = async () => {
     for (;;) {
       const { source } = useEditor.getState();
-      const result = await editSource(
-        source,
-        typeof make === 'function' ? make(source) : make,
-        parse,
-      );
+      const edit = typeof make === 'function' ? make(source) : make;
+      const result = await editSource(source, edit, parse);
       // The text changed while this was worked out, so work it out again.
       if (useEditor.getState().source !== source) continue;
       if (!result.ok) {
@@ -33,8 +33,15 @@ export function change(make: Edit | ((source: string) => Edit)): Promise<boolean
         );
         return false;
       }
-      useEditor.getState().applyEdit(result.source);
-      if (result.rewritten && ONLY_IN_TEXT.test(source)) {
+      const { applyEdit, model, selectedEdgeId, selectEdge } = useEditor.getState();
+      applyEdit(result.source);
+      if (edit.type === 'set-edge' && selectedEdgeId === edit.id) {
+        // Bending or animating a connection gives it a name, so follow it to stay selected.
+        const at = model?.edges.findIndex((e) => e.id === edit.id) ?? -1;
+        const id = result.model.edges[at]?.id;
+        if (id !== undefined && id !== edit.id) selectEdge(id);
+      }
+      if (result.rewritten && ONLY_IN_TEXT.test(source.replace(OURS, ''))) {
         toast.message('The source was written again to make this change', {
           description: 'Comments and Mermaid styles were left out. Undo brings them back.',
         });
@@ -61,35 +68,108 @@ export function newId(label: string, source: string): string {
   }
 }
 
+/** Something in the library: a thing to add, or a way to change what is there. */
 export interface Item {
+  type: 'node';
   label: string;
   shape: NodeShape;
+  icon?: string;
 }
+export type LibraryItem =
+  | Item
+  | { type: 'line'; line: LineStyle }
+  | { type: 'line-motion'; motion: LineMotion | 'none' }
+  | { type: 'node-motion'; motion: NodeMotion | 'none' };
+
 interface Place {
   /** Draw an arrow from this node. */
   from?: string | undefined;
   groupId?: string | undefined;
+  /** How to draw it. */
+  line?: LineStyle | undefined;
 }
 
-export const STEP: Item = { label: 'Step', shape: 'rectangle' };
+export const STEP: Item = { type: 'node', label: 'Step', shape: 'rectangle' };
 
 /** Adds a node and selects it. `name` opens its label for typing. */
-export async function insert(item: Item, { from, groupId }: Place = {}, name = false) {
+export async function insert(
+  { label, shape, icon }: Item,
+  { from, groupId, line }: Place = {},
+  name = false,
+): Promise<string | undefined> {
   let id = '';
   const done = await change((source) => {
-    id = newId(item.label, source);
+    id = newId(label, source);
     return {
       type: 'add-node',
       id,
-      ...item,
+      label,
+      shape,
+      ...(icon !== undefined && { icon }),
       ...(from !== undefined && { from }),
+      ...(line && { line }),
       ...(groupId !== undefined && { groupId }),
     };
   });
-  if (!done) return;
+  if (!done) return undefined;
   const { select, startRename } = useEditor.getState();
   select(id);
-  if (name && !isSymbol(item.shape)) startRename(id);
+  if (name && !isSymbol(shape)) startRename(id);
+  return id;
+}
+
+interface Target {
+  nodeId?: string | undefined;
+  edgeId?: string | undefined;
+  groupId?: string | undefined;
+}
+
+/** Puts a library item to use on whatever it was dropped on, or on what is selected. */
+export async function place(item: LibraryItem, { nodeId, edgeId, groupId }: Target): Promise<void> {
+  switch (item.type) {
+    case 'node':
+      // Dropped on a node: it comes after that node.
+      await insert(
+        item,
+        { from: nodeId, groupId },
+        item.icon === undefined && (item.shape !== 'rectangle' || item.label === STEP.label),
+      );
+      return;
+    case 'line':
+    case 'line-motion': {
+      const line = item.type === 'line' ? item.line : { motion: item.motion };
+      if (edgeId !== undefined) {
+        await change({ type: 'set-edge', id: edgeId, ...line });
+      } else if (nodeId !== undefined) {
+        await insert(STEP, { from: nodeId, groupId, line }, true);
+      } else if (item.type === 'line') {
+        const from = await insert(STEP, { groupId });
+        if (from !== undefined) await insert(STEP, { from, groupId, line });
+      } else toast.message('Choose a connection first, then how it moves.');
+      return;
+    }
+    case 'node-motion':
+      if (nodeId === undefined) toast.message('Choose a node first, then how it moves.');
+      else await change({ type: 'set-node', id: nodeId, motion: item.motion });
+  }
+}
+
+/** Clicked in the library, so it goes to what is selected. */
+export function placeOnSelection(item: LibraryItem): Promise<void> {
+  const { model, selectedId, selectedEdgeId } = useEditor.getState();
+  const node = model?.nodes.find((n) => n.id === selectedId);
+  if (node && item.type === 'line') {
+    return insert(STEP, { from: node.id, groupId: node.groupId, line: item.line }).then(
+      () => undefined,
+    );
+  }
+  if (item.type === 'node') return insert(item, afterSelection()).then(() => undefined);
+  return place(item, {
+    nodeId: node?.id,
+    // A motion for lines means nothing to a node.
+    edgeId: selectedEdgeId,
+    groupId: node?.groupId,
+  });
 }
 
 /** Where a node added after the selected one goes: next to it, in the same group. */
@@ -111,7 +191,14 @@ export async function removeSelection(): Promise<void> {
 }
 
 /** The library item being dragged. Kept here because a page cannot read drag data until the drop. */
-let dragged: Item | undefined;
+let dragged: LibraryItem | undefined;
 export const DRAG_TYPE = 'application/x-flowforge-item';
-export const setDragged = (item: Item | undefined) => (dragged = item);
+export const setDragged = (item: LibraryItem | undefined) => (dragged = item);
 export const getDragged = () => dragged;
+
+/** Gives the node that is waiting for one an icon. */
+export async function setIcon(icon: string): Promise<void> {
+  const { iconFor, setIconFor } = useEditor.getState();
+  setIconFor(undefined);
+  if (iconFor !== undefined) await change({ type: 'set-node', id: iconFor, icon });
+}

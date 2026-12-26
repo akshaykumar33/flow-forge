@@ -1,4 +1,4 @@
-import { isSymbol, takesIcon, type GraphModel, type NodeShape } from '@flowforge/core';
+import { FIGURES, isSymbol, takesIcon, type GraphModel, type NodeShape } from '@flowforge/core';
 import {
   checkReadability,
   contentOffset,
@@ -15,7 +15,7 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { glyphForLabel, renderSvg, themes } from '../src/index.js';
 
-const SHAPES = Object.keys(SHAPE_NAMES) as NodeShape[];
+const SHAPES = [...Object.keys(SHAPE_NAMES), ...FIGURES] as NodeShape[];
 const FONT = { fontSize: 14, fontWeight: 500 };
 
 /** One node of the shape in the middle, with two arrows in, two out. */

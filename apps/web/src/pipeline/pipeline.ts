@@ -6,6 +6,7 @@ import {
   DEFAULT_LOOK,
   glyphBadge,
   glyphFor,
+  parseGlyph,
   nodeColours,
   renderSvg,
   themes,
@@ -18,7 +19,7 @@ import {
   runTransform,
   type Suggestion,
 } from '@flowforge/transforms';
-import { logoBadge, LogoLibrary } from '../logos';
+import { isGeneralIcon, logoBadge, LogoLibrary } from '../logos';
 import { iconColour } from '../trace';
 import { appearanceOf } from '../ui/appearance';
 import { EMPTY_DECISIONS, suggestionKey, type Decisions } from '../decisions';
@@ -166,12 +167,13 @@ function iconsFor(
   return Object.fromEntries(
     model.nodes.map((node) => {
       const logo = logos.get(node.id);
+      const general = logo && isGeneralIcon(logo.file) ? parseGlyph(logo.svg) : undefined;
       return [
         node.id,
-        logo
+        logo && !isGeneralIcon(logo.file)
           ? logoBadge(logo.svg, logo.file, dark, fill === 'solid')
           : glyphBadge(
-              glyphFor(node),
+              general ?? glyphFor(node),
               fill === 'solid'
                 ? nodeColours(themes[theme], node, fill).text
                 : iconColour(model, node, themes[theme]),

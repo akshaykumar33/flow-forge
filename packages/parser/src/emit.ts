@@ -1,5 +1,8 @@
+import { FIGURES } from '@flowforge/core';
 import type {
   ArrowHead,
+  Bend,
+  Figure,
   Diagnostic,
   GraphEdge,
   GraphGroup,
@@ -125,6 +128,9 @@ export function toMermaid(model: GraphModel): EmitResult {
   };
   for (const group of childGroups.get(undefined) ?? []) writeGroup(group, 1);
 
+  for (const node of model.nodes) lines.push(...nodeClasses(node).map((line) => `  ${line}`));
+
+  const usedIds = new Set([...model.nodes, ...model.groups, ...model.edges].map((x) => x.id));
   const seenPairs = new Map<string, number>();
   for (const edge of model.edges) {
     const pairKey = `${edge.source}\u0000${edge.target}`;
@@ -132,22 +138,61 @@ export function toMermaid(model: GraphModel): EmitResult {
     seenPairs.set(pairKey, index + 1);
     // Mermaid derives `L_<source>_<target>_<n>`; write the id only when it differs.
     const autoId = `L_${edge.source}_${edge.target}_${index}`;
-    const idPrefix = edge.id === autoId ? '' : `${edge.id}@`;
-    lines.push(`  ${edge.source} ${idPrefix}${arrowText(edge, losses)} ${edge.target}`);
+    let id = edge.id === autoId ? '' : edge.id;
+    if (id === '' && edgeSettings(edge, 'x').length > 0) {
+      id = freeEdgeId((name) => usedIds.has(name));
+      usedIds.add(id);
+    }
+    lines.push(`  ${edge.source} ${id && `${id}@`}${arrowText(edge, losses)} ${edge.target}`);
+    if (id) lines.push(...edgeSettings(edge, id).map((line) => `  ${line}`));
   }
 
   return { ok: true, source: lines.join('\n') + '\n', losses };
 }
 
-/** A node written out in full: `id["Label"]`. */
-export function declaration({ id, label, shape }: Pick<GraphNode, 'id' | 'label' | 'shape'>) {
-  const known = shape === 'unknown' ? 'rectangle' : shape;
+const isFigure = (shape: NodeShape): shape is Figure =>
+  (FIGURES as readonly string[]).includes(shape);
+
+/** A node written out in full: `id["Label"]`. Its classes are separate lines. */
+export function declaration({
+  id,
+  label,
+  shape,
+  icon,
+}: Pick<GraphNode, 'id' | 'label' | 'shape' | 'icon'>) {
+  const known = shape === 'unknown' || isFigure(shape) ? 'rectangle' : shape;
   const brackets = SHAPE_BRACKETS[known];
   const quoted = `"${escapeLabel(label)}"`;
-  return brackets
-    ? `${id}${brackets[0]}${quoted}${brackets[1]}`
-    : // This syntax is YAML, where a backslash starts an escape.
-      `${id}@{ shape: ${SHAPE_NAMES[known][0]}, label: ${quoted.replaceAll('\\', '#92;')} }`;
+  if (brackets && icon === undefined) return `${id}${brackets[0]}${quoted}${brackets[1]}`;
+  const picture = icon === undefined ? '' : `icon: "${icon}", `;
+  // This syntax is YAML, where a backslash starts an escape.
+  return `${id}@{ shape: ${SHAPE_NAMES[known][0]}, ${picture}label: ${quoted.replaceAll('\\', '#92;')} }`;
+}
+
+/** Statements for what Mermaid has no syntax for. */
+export const nodeClasses = ({ id, shape, motion }: Pick<GraphNode, 'id' | 'shape' | 'motion'>) => [
+  ...(isFigure(shape) ? [`class ${id} shape-${shape}`] : []),
+  ...(motion ? [`class ${id} motion-${motion}`] : []),
+];
+
+const CURVES: Record<Bend, string> = { sharp: 'stepAfter', rounded: 'rounded', curved: 'basis' };
+
+/** Statements that bend or animate the connection with this name. */
+export function edgeSettings({ bend, motion }: Pick<GraphEdge, 'bend' | 'motion'>, id: string) {
+  const native = motion === 'flow' ? 'fast' : motion === 'slow' ? 'slow' : undefined;
+  const settings = [
+    ...(native ? [`animation: ${native}`] : []),
+    ...(bend ? [`curve: ${CURVES[bend]}`] : []),
+  ];
+  return [
+    ...(settings.length > 0 ? [`${id}@{ ${settings.join(', ')} }`] : []),
+    ...(motion && !native ? [`class ${id} motion-${motion}`] : []),
+  ];
+}
+
+/** Settings need a connection with a name. Mermaid's own docs use e1, e2 and so on. */
+export function freeEdgeId(taken: (id: string) => boolean): string {
+  for (let n = 1; ; n++) if (!taken(`e${n}`)) return `e${n}`;
 }
 
 /** An arrow with its label: `-->|"yes"|`. */

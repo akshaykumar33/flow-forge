@@ -163,7 +163,7 @@ pnpm --filter @flowforge/web e2e        # Playwright tests against the static bu
 
 Works today: live preview while typing, problems with line numbers (click to jump), opening
 Mermaid, Markdown and JSON files, naming rules with a preview of every rename, accepting or
-ignoring suggested services, drawing by drag and drop with a searchable library of shapes and logos, undo and redo, a command menu (Ctrl/Cmd+K or `/`), a minimap, twelve themes, and
+ignoring suggested services, drawing by drag and drop with a searchable library of shapes, lines, icons, logos and animations, undo and redo, a command menu (Ctrl/Cmd+K or `/`), a minimap, twelve themes, and
 export to SVG, PNG, Mermaid and JSON. Your work is saved in this browser only. Not yet: icon
 packs, several saved projects and animated export.
 

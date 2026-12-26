@@ -1,10 +1,13 @@
-import type { NodeShape } from '@flowforge/core';
+import type { Figure, NodeShape } from '@flowforge/core';
 
 /**
  * Every name Mermaid accepts for each shape. The first is Mermaid's short name, which export
  * writes; the rest are its aliases and the internal names its bracket syntax produces.
  */
-export const SHAPE_NAMES: Record<Exclude<NodeShape, 'unknown'>, readonly [string, ...string[]]> = {
+export const SHAPE_NAMES: Record<
+  Exclude<NodeShape, Figure | 'unknown'>,
+  readonly [string, ...string[]]
+> = {
   rectangle: ['rect', 'proc', 'process', 'rectangle', 'square', 'squareRect'],
   rounded: ['rounded', 'event', 'round', 'roundedRect'],
   stadium: ['stadium', 'terminal', 'pill'],

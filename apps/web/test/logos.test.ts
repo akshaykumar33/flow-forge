@@ -1,9 +1,17 @@
-import type { GraphModel } from '@flowforge/core';
+import { ICON, type GraphModel } from '@flowforge/core';
 import { SERVICES } from '@flowforge/providers';
+import { parseGlyph } from '@flowforge/renderer';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { logoBadge, logoFor, type CatalogEntry, type LogoIndex } from '../src/logos';
+import {
+  iconFile,
+  iconOf,
+  logoBadge,
+  logoFor,
+  type CatalogEntry,
+  type LogoIndex,
+} from '../src/logos';
 // @ts-expect-error a build script, without types
-import { collectLogos } from '../scripts/logos.mjs';
+import { collectIcons, collectLogos } from '../scripts/logos.mjs';
 
 let index: LogoIndex;
 let files: Map<string, string>;
@@ -44,8 +52,25 @@ function find(label: string, group?: string, inferences: [string, string][] = []
 describe('the logo library', () => {
   it('lists every logo once, and its label earns that logo on the diagram', () => {
     expect(new Set(catalog.map((c) => c.file)).size).toBe(files.size);
-    const wrong = catalog.filter((c) => find(c.label) !== c.file);
+    const wrong = catalog.filter((c) => !c.icon && find(c.label) !== c.file);
     expect(wrong.map((c) => `${c.label}: ${c.file}, not ${find(c.label)}`)).toEqual([]);
+  });
+
+  it('can show every logo on any node by name', () => {
+    const icons = catalog.map(iconOf);
+    expect(icons.filter((icon) => !ICON.test(icon))).toEqual([]);
+    expect(icons.map(iconFile)).toEqual(catalog.map((c) => c.file));
+  });
+
+  it('can draw every general icon in the colours of the diagram', async () => {
+    const icons = (await collectIcons()) as { name: string; words: string; svg: string }[];
+    expect(icons.length).toBeGreaterThan(1500);
+    expect(icons.filter(({ svg }) => !parseGlyph(svg)).map((i) => i.name)).toEqual([]);
+    expect(icons.filter(({ name }) => !ICON.test(`ph:${name}-duotone`))).toEqual([]);
+    expect(iconFile('ph:bell-duotone')).toBe('ph/bell.svg');
+    expect(iconFile('ph:bell')).toBe('ph/bell.svg');
+    expect(iconFile('unknown:bell')).toBeUndefined();
+    expect(iconFile('constructor:bell')).toBeUndefined();
   });
 
   it('writes names the way people do', () => {

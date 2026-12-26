@@ -179,10 +179,25 @@ async function azureIcons() {
   );
 }
 
+const readIconify = (set) =>
+  JSON.parse(readFileSync(join(packageDir(`@iconify-json/${set}`), 'icons.json'), 'utf8'));
+
+/** A few brand files are whole illustrations. They would slow the library and every export. */
+const MAX_LOGO = 40_000;
+
+/** Phosphor's duotone drawings, with the words people may search for. */
+export async function collectIcons() {
+  const { icons } = await import('@phosphor-icons/core');
+  const root = join(dirname(require.resolve('@phosphor-icons/core')), '..', 'assets', 'duotone');
+  return icons.map(({ name, tags, categories }) => ({
+    name,
+    words: [...tags, ...categories].filter((w) => !w.startsWith('*')).join(' '),
+    svg: readFileSync(join(root, `${name}-duotone.svg`), 'utf8'),
+  }));
+}
+
 function iconify(set) {
-  const data = JSON.parse(
-    readFileSync(join(packageDir(`@iconify-json/${set}`), 'icons.json'), 'utf8'),
-  );
+  const data = readIconify(set);
   return (name) => {
     const icon = data.icons[name];
     if (!icon) throw new Error(`${set} has no icon "${name}"`);
@@ -194,9 +209,7 @@ function iconify(set) {
 
 function gcpIcons() {
   const icon = iconify('gcp');
-  const { icons } = JSON.parse(
-    readFileSync(join(packageDir('@iconify-json/gcp'), 'icons.json'), 'utf8'),
-  );
+  const { icons } = readIconify('gcp');
   return Object.keys(icons).map((name) => ({ name: name.replaceAll('-', ' '), svg: icon(name) }));
 }
 
@@ -297,6 +310,17 @@ export async function collectLogos() {
     for (const w of words.split('|')) index.brands[w] = `brands/${name}.svg`;
     const shown = readable(words.split('|')[0]);
     catalog.push({ set: 'brands', name: shown, label: shown, file: `brands/${name}.svg` });
+  }
+  // Every other brand can be chosen by hand. It is never guessed from words in a label.
+  const { icons: all } = readIconify('logos');
+  for (const name of Object.keys(all)) {
+    const file = `brands/${name}.svg`;
+    if (files.has(file) || Object.hasOwn(all, `${name}-icon`) || all[name].hidden) continue;
+    const svg = normalise(brand(name));
+    if (svg.length > MAX_LOGO) continue;
+    files.set(file, svg);
+    const shown = readable(name.replace(/-icon$/, ''));
+    catalog.push({ set: 'brands', name: shown, label: shown, file, icon: `logos:${name}` });
   }
   return { index, files, catalog };
 }

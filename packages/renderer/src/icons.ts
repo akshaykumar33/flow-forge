@@ -221,10 +221,23 @@ export function glyphFor(node: Pick<GraphNode, 'label' | 'shape' | 'inferences'>
   );
 }
 
+type Glyph = readonly [soft: string, line: string];
+
+/** The drawing in a Phosphor duotone file, or undefined if it is anything else. */
+export function parseGlyph(svg: string): Glyph | undefined {
+  const paths = [...svg.matchAll(/<path d="([\w\s.,-]+)"( opacity="0\.2")?\/>/g)];
+  const join = (soft: boolean) =>
+    paths
+      .filter((p) => (p[2] !== undefined) === soft)
+      .map((p) => p[1])
+      .join('');
+  return join(false) ? [join(true), join(false)] : undefined;
+}
+
 /** An icon on a softly tinted tile, in one colour (`#rrggbb`), for `RenderOptions.icons`. */
-export function glyphBadge(name: GlyphName, colour: string): string {
+export function glyphBadge(glyph: GlyphName | Glyph, colour: string): string {
   if (!/^#[0-9a-f]{6}$/i.test(colour)) throw new Error(`Not a #rrggbb colour: ${colour}`);
-  const [soft, line] = GLYPHS[name];
+  const [soft, line] = typeof glyph === 'string' ? GLYPHS[glyph] : glyph;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
     `<rect width="32" height="32" rx="9" fill="${colour}" fill-opacity="0.12"/>` +

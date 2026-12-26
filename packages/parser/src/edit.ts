@@ -1,6 +1,33 @@
-import type { Diagnostic, GraphEdge, GraphModel, NodeShape } from '@flowforge/core';
-import { arrowText, declaration, isSafeId, toMermaid } from './emit.js';
+import type {
+  Bend,
+  Diagnostic,
+  GraphEdge,
+  GraphModel,
+  GraphNode,
+  LineMotion,
+  NodeMotion,
+  NodeShape,
+} from '@flowforge/core';
+import {
+  arrowText,
+  declaration,
+  edgeSettings,
+  freeEdgeId,
+  isSafeId,
+  nodeClasses,
+  toMermaid,
+} from './emit.js';
 import type { ParseResult } from './parse.js';
+
+/** How a connection looks. */
+export interface LineStyle {
+  stroke?: GraphEdge['stroke'];
+  arrowStart?: GraphEdge['arrowStart'];
+  arrowEnd?: GraphEdge['arrowEnd'];
+  /** `auto` follows the look of the diagram. */
+  bend?: Bend | 'auto';
+  motion?: LineMotion | 'none';
+}
 
 /** One change to a diagram, as made by hand on a canvas. */
 export type Edit =
@@ -9,20 +36,23 @@ export type Edit =
       id: string;
       label: string;
       shape: NodeShape;
+      icon?: string;
       groupId?: string;
-      /** Also draw an arrow from this node to the new one. */
+      /** Also draw a line from this node to the new one. */
       from?: string;
+      line?: LineStyle;
     }
-  | { type: 'connect'; source: string; target: string }
-  | { type: 'set-node'; id: string; label?: string; shape?: NodeShape }
+  | { type: 'connect'; source: string; target: string; line?: LineStyle }
   | {
-      type: 'set-edge';
+      type: 'set-node';
       id: string;
       label?: string;
-      stroke?: GraphEdge['stroke'];
-      arrowStart?: GraphEdge['arrowStart'];
-      arrowEnd?: GraphEdge['arrowEnd'];
+      shape?: NodeShape;
+      /** `auto` lets FlowForge choose. */
+      icon?: string;
+      motion?: NodeMotion | 'none';
     }
+  | ({ type: 'set-edge'; id: string; label?: string } & LineStyle)
   | { type: 'move-node'; id: string; groupId?: string }
   | { type: 'remove-node'; id: string }
   | { type: 'remove-edge'; id: string };
@@ -33,6 +63,8 @@ export type EditResult =
       source: string;
       /** The text was written again from the model, so comments, styles and layout of the text went. */
       rewritten: boolean;
+      /** What the new text describes. Changing a node or connection keeps its place in the list. */
+      model: GraphModel;
     }
   | { ok: false; diagnostics: Diagnostic[] };
 
@@ -57,22 +89,23 @@ export async function editSource(
   const target = fingerprint(wanted);
   const works = async (attempt: string) => {
     const result = await parse(attempt);
-    return result.ok && fingerprint(result.model) === target;
+    return result.ok && fingerprint(result.model) === target ? result.model : undefined;
   };
 
   if (edit.type === 'remove-node') {
     const small = await removeNode(text, before.model, edit.id, parse);
-    if (small !== undefined && (await works(small))) {
-      return { ok: true, source: small, rewritten: false };
-    }
+    const model = small === undefined ? undefined : await works(small);
+    if (model) return { ok: true, source: small!, rewritten: false, model };
   } else {
     for (const attempt of attempts(text, before.model, wanted, edit).slice(0, MAX_ATTEMPTS)) {
-      if (await works(attempt)) return { ok: true, source: attempt, rewritten: false };
+      const model = await works(attempt);
+      if (model) return { ok: true, source: attempt, rewritten: false, model };
     }
   }
   const whole = toMermaid(wanted);
   if (!whole.ok) return whole;
-  if (await works(whole.source)) return { ok: true, source: whole.source, rewritten: true };
+  const model = await works(whole.source);
+  if (model) return { ok: true, source: whole.source, rewritten: true, model };
   return failure('Mermaid has no way to write this change.');
 }
 
@@ -81,12 +114,17 @@ const failure = (message: string): EditResult => ({
   diagnostics: [{ severity: 'error', code: 'edit-failed', message }],
 });
 
-/** The model with the change made, or why it cannot be. */
-function applyEdit(model: GraphModel, edit: Edit): GraphModel | string {
-  const nodeExists = (id: string) => model.nodes.some((n) => n.id === id);
-  const groupExists = (id: string) => model.groups.some((g) => g.id === id);
-  const connected = (source: string, target: string): GraphModel['edges'] => [
-    ...model.edges,
+/** The same thing with some properties changed, where `auto` and `none` take one away. */
+function restyled<T extends GraphNode | GraphEdge>(thing: T, change: object): T {
+  const cleared = ([key, value]: [string, unknown]) =>
+    ((key === 'icon' || key === 'bend') && value === 'auto') ||
+    (key === 'motion' && value === 'none');
+  const entries = Object.entries({ ...thing, ...change });
+  return Object.fromEntries(entries.filter((entry) => !cleared(entry))) as T;
+}
+
+const newEdge = (source: string, target: string, line: LineStyle = {}): GraphEdge =>
+  restyled(
     {
       id: 'new',
       source,
@@ -96,30 +134,47 @@ function applyEdit(model: GraphModel, edit: Edit): GraphModel | string {
       arrowStart: 'none',
       arrowEnd: 'arrow',
     },
+    line,
+  );
+
+/** The model with the change made, or why it cannot be. */
+function applyEdit(model: GraphModel, edit: Edit): GraphModel | string {
+  const nodeExists = (id: string) => model.nodes.some((n) => n.id === id);
+  const groupExists = (id: string) => model.groups.some((g) => g.id === id);
+  const connected = (source: string, target: string, line?: LineStyle) => [
+    ...model.edges,
+    newEdge(source, target, line),
   ];
   switch (edit.type) {
     case 'add-node': {
-      const { id, label, shape, groupId, from } = edit;
+      const { id, label, shape, icon, groupId, from } = edit;
       if (!isSafeId(id)) return `"${id}" cannot be used as an id.`;
       if (nodeExists(id) || groupExists(id)) return `"${id}" is already in the diagram.`;
       if (groupId !== undefined && !groupExists(groupId)) return `There is no group "${groupId}".`;
       if (from !== undefined && !nodeExists(from)) return `There is no node "${from}".`;
-      const node = { id, label, shape, inferences: [], ...(groupId !== undefined && { groupId }) };
+      const node = {
+        id,
+        label,
+        shape,
+        inferences: [],
+        ...(icon !== undefined && { icon }),
+        ...(groupId !== undefined && { groupId }),
+      };
       return {
         ...model,
         nodes: [...model.nodes, node],
-        edges: from === undefined ? model.edges : connected(from, id),
+        edges: from === undefined ? model.edges : connected(from, id, edit.line),
       };
     }
     case 'connect':
       if (!nodeExists(edit.source) || !nodeExists(edit.target)) return 'Both ends must exist.';
-      return { ...model, edges: connected(edit.source, edit.target) };
+      return { ...model, edges: connected(edit.source, edit.target, edit.line) };
     case 'set-edge': {
       const { type: _type, ...change } = edit;
       if (!model.edges.some((e) => e.id === edit.id)) return `There is no connection "${edit.id}".`;
       return {
         ...model,
-        edges: model.edges.map((e) => (e.id === edit.id ? { ...e, ...change } : e)),
+        edges: model.edges.map((e) => (e.id === edit.id ? restyled(e, change) : e)),
       };
     }
     case 'remove-edge':
@@ -132,7 +187,7 @@ function applyEdit(model: GraphModel, edit: Edit): GraphModel | string {
       const { type: _type, ...change } = edit;
       return {
         ...model,
-        nodes: model.nodes.map((n) => (n.id === edit.id ? { ...n, ...change } : n)),
+        nodes: model.nodes.map((n) => (n.id === edit.id ? restyled(n, change) : n)),
       };
     }
     case 'move-node': {
@@ -176,8 +231,13 @@ function fingerprint({ direction, nodes, edges, groups }: GraphModel): string {
   const sorted = (rows: unknown[][]) => rows.map((row) => JSON.stringify(row)).sort();
   return JSON.stringify([
     direction,
-    sorted(nodes.map((n) => [n.id, n.label, n.shape, n.groupId])),
-    sorted(edges.map((e) => [e.source, e.target, e.label, e.stroke, e.arrowStart, e.arrowEnd])),
+    sorted(nodes.map((n) => [n.id, n.label, n.shape, n.groupId, n.icon, n.motion])),
+    sorted(
+      edges.map((e) => [
+        ...[e.source, e.target, e.label, e.stroke],
+        ...[e.arrowStart, e.arrowEnd, e.bend, e.motion],
+      ]),
+    ),
     sorted(groups.map((g) => [g.id, g.label, g.parentId, g.direction])),
   ]);
 }
@@ -260,49 +320,88 @@ const splice = (text: string, start: number, end: number, insert: string) =>
 const lineStart = (text: string, at: number) => text.lastIndexOf('\n', at - 1) + 1;
 const indentAt = (text: string, at: number) => /^[ \t]*/.exec(text.slice(lineStart(text, at)))![0];
 
+/** The text without the lines where FlowForge keeps settings of one node or connection. */
+function withoutSettings(text: string, id: string, isEdge: boolean): string {
+  const settings = isEdge ? `|${id}@\\{[^{}\\n]*\\}` : '';
+  const own = `^[ \\t]*(?:class ${id} (?:shape|motion)-[a-z-]+${settings})[ \\t]*;?[ \\t]*(?:\\n|$)`;
+  return text.replace(new RegExp(own, 'gm'), '');
+}
+const withLines = (text: string, lines: string[]) =>
+  text.replace(/\n*$/, '\n') + lines.map((line) => `  ${line}\n`).join('');
+
+const nameFor = (text: string, edge: GraphEdge) =>
+  edgeSettings(edge, 'x').length > 0
+    ? freeEdgeId((name) => new RegExp(`\\b${name}\\b`).test(text))
+    : '';
+
+/** Statements that draw a new connection to `to`, which may be a whole declaration. */
+function edgeLines(text: string, to: string, edge: GraphEdge): string[] {
+  const id = nameFor(text, edge);
+  const statement = `${edge.source} ${id && `${id}@`}${arrowText(edge)} ${to}`;
+  return [statement, ...(id ? edgeSettings(edge, id) : [])];
+}
+
 /** Small edits that may do it, likeliest first. */
 function attempts(text: string, before: GraphModel, wanted: GraphModel, edit: Edit): string[] {
-  const append = (statement: string) => `${text}  ${statement}\n`;
   switch (edit.type) {
     case 'add-node': {
       const node = declaration(edit);
-      const arrow = edit.from === undefined ? '' : `  ${edit.from} --> ${edit.id}\n`;
-      if (edit.groupId === undefined) {
-        return edit.from === undefined ? [append(node)] : [append(`${edit.from} --> ${node}`)];
+      const { from, id, line, groupId } = edit;
+      const drawn = (to: string) =>
+        from === undefined ? [] : edgeLines(text, to, newEdge(from, id, line));
+      if (groupId === undefined) {
+        return [
+          withLines(text, [...(from === undefined ? [node] : drawn(node)), ...nodeClasses(edit)]),
+        ];
       }
-      return intoGroup(text, edit.groupId, node).map((t) => t + arrow);
+      return intoGroup(text, groupId, node).map((t) =>
+        withLines(t, [...drawn(id), ...nodeClasses(edit)]),
+      );
     }
-    case 'connect':
-      return [append(`${edit.source} --> ${edit.target}`)];
+    case 'connect': {
+      const edge = newEdge(edit.source, edit.target, edit.line);
+      return [withLines(text, edgeLines(text, edit.target, edge))];
+    }
     case 'move-node':
       return edit.groupId === undefined ? [] : intoGroup(text, edit.groupId, edit.id);
     case 'set-node': {
-      const node = declaration(wanted.nodes.find((n) => n.id === edit.id)!);
-      const { tokens } = scan(text);
-      const own = tokens.filter((t) => t.id === edit.id);
+      const node = wanted.nodes.find((n) => n.id === edit.id)!;
+      const words = declaration(node);
+      const base = withoutSettings(text, edit.id, false);
+      const own = scan(base).tokens.filter((t) => t.id === edit.id);
+      const replace = (t: Token) => {
+        const inline = /^:::(?:shape|motion)-[a-z-]+/.exec(base.slice(t.end))?.[0] ?? '';
+        return splice(base, t.start, t.end + inline.length, words);
+      };
       return [
+        // A figure or a motion alone does not touch how the node is written.
+        ...(edit.label === undefined && edit.icon === undefined ? [base] : []),
         // Mermaid uses the last declaration, so try that one first.
         ...own
           .filter((t) => t.declared)
           .reverse()
-          .map((t) => splice(text, t.start, t.end, node)),
-        ...own.slice(0, 1).map((t) => splice(text, t.start, t.end, node)),
-        append(node),
-      ];
+          .map(replace),
+        ...own.slice(0, 1).map(replace),
+        withLines(base, [words]),
+      ].map((t) => withLines(t, nodeClasses(node)));
     }
     case 'set-edge': {
       const edge = wanted.edges.find((e) => e.id === edit.id)!;
-      return arrowsNear(text, before, edit.id).map(({ start, end, name }) =>
-        splice(text, start, end, name + arrowText(edge)),
-      );
+      return arrowsNear(text, before, edit.id).map(({ start, end, name }) => {
+        const id = name || nameFor(text, edge);
+        const drawn = splice(text, start, end, (id && `${id}@`) + arrowText(edge));
+        return id ? withLines(withoutSettings(drawn, id, true), edgeSettings(edge, id)) : drawn;
+      });
     }
     case 'remove-edge':
-      return arrowsNear(text, before, edit.id).flatMap(({ start, end }) => [
-        cut(text, start, end, [true, true]),
-        cut(text, start, end, [true, false]),
-        cut(text, start, end, [false, true]),
-        cut(text, start, end, [false, false]),
-      ]);
+      return arrowsNear(text, before, edit.id).flatMap(({ start, end, name }) =>
+        [
+          cut(text, start, end, [true, true]),
+          cut(text, start, end, [true, false]),
+          cut(text, start, end, [false, true]),
+          cut(text, start, end, [false, false]),
+        ].map((rest) => (name ? withoutSettings(rest, name, true) : rest)),
+      );
     case 'remove-node':
       return [];
   }
@@ -317,7 +416,7 @@ function arrowsNear(text: string, model: GraphModel, edgeId: string) {
       const start = match.index;
       const plain = start + match[0].length;
       const label = /^[ \t]*\|[^|]*\|/.exec(text.slice(plain))?.[0] ?? '';
-      const name = /^[\w-]+@/.exec(match[0])?.[0] ?? '';
+      const name = /^([\w-]+)@/.exec(match[0])?.[1] ?? '';
       return { start, end: plain + label.length, name, distance: Math.abs(i - index) };
     })
     .sort((a, b) => a.distance - b.distance);

@@ -1,6 +1,6 @@
 import type { GraphModel } from '@flowforge/core';
 import { glyphFor, GLYPHS, themes, type GlyphName } from '@flowforge/renderer';
-import { logoUrl } from '../logos';
+import { isGeneralIcon, logoUrl } from '../logos';
 import { useEditor } from '../store';
 import { iconColour } from '../trace';
 import { appearanceOf } from './appearance';
@@ -21,13 +21,25 @@ export function Glyph({ name, className }: { name: GlyphName; className?: string
   );
 }
 
+/** An icon from a file, in the text colour. */
+export function MaskIcon({ file, className }: { file: string; className?: string }) {
+  const mask = `url("${logoUrl(file)}") center / contain no-repeat`;
+  return (
+    <span
+      aria-hidden
+      className={`block shrink-0 bg-current ${className ?? ''}`}
+      style={{ mask, WebkitMask: mask }}
+    />
+  );
+}
+
 /** The same icon, in the same colour, that a node has on the canvas. */
 export function NodeGlyph({ node }: { node: GraphModel['nodes'][number] }) {
   const theme = useEditor((s) => s.theme);
   const model = useEditor((s) => s.model);
   const logo = useEditor((s) => s.logos[node.id]);
   if (!model) return null;
-  if (logo) {
+  if (logo && !isGeneralIcon(logo)) {
     // Dark logos get the same white tile as on the canvas.
     const tile = appearanceOf(theme) === 'dark' && logo.startsWith('brands/');
     return (
@@ -40,7 +52,7 @@ export function NodeGlyph({ node }: { node: GraphModel['nodes'][number] }) {
   }
   return (
     <span className="contents" style={{ color: iconColour(model, node, themes[theme]) }}>
-      <Glyph name={glyphFor(node)} />
+      {logo ? <MaskIcon file={logo} className="size-4" /> : <Glyph name={glyphFor(node)} />}
     </span>
   );
 }
