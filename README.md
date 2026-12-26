@@ -132,9 +132,13 @@ if (result.ok) {
 
 ## Cloud icons
 
-FlowForge ships **no** Azure, AWS or Google Cloud icons: their terms allow the icons in
+The `@flowforge` packages and the CLI ship **no** Azure, AWS or Google Cloud icons: their terms allow the icons in
 architecture diagrams but not redistribution inside software ([ADR-0007](docs/architecture/ADR/0007-provider-icons-not-bundled.md)).
-Download the official packs yourself, accepting each provider's terms, and point `render` at them:
+The web editor does show them, from published icon libraries added at build time
+([ADR-0011](docs/architecture/ADR/0011-official-logos-in-the-web-editor.md)). Review each provider's
+terms before hosting it publicly.
+
+For the CLI, download the official packs yourself, accepting each provider's terms, and point `render` at them:
 
 | Provider     | Official pack                                                                           | Example flag                                     |
 | ------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------ |

@@ -7,7 +7,16 @@ import {
   type IconIndex,
   type ProviderId,
 } from '@flowforge/providers';
-import { renderSvg, themes, type ThemeId } from '@flowforge/renderer';
+import {
+  CONNECTORS,
+  DEFAULT_LOOK,
+  FILLS,
+  FINISHES,
+  renderSvg,
+  themes,
+  type Look,
+  type ThemeId,
+} from '@flowforge/renderer';
 import { runTransform } from '@flowforge/transforms';
 import { formatDiagnostic, json } from '../format.js';
 import { CliError, EXIT, loadDiagram, type CliIo } from '../io.js';
@@ -16,6 +25,10 @@ import type { GlobalOptions } from '../options.js';
 export interface RenderOptions extends GlobalOptions {
   format: string;
   theme?: string | undefined;
+  connectors?: string | undefined;
+  fill?: string | undefined;
+  finish?: string | undefined;
+  animate?: boolean | undefined;
   /** PNG pixel density relative to the SVG's CSS pixels. */
   scale?: string | undefined;
   /** `<provider>:<folder>` entries pointing at the user's downloaded official icon packs. */
@@ -45,6 +58,14 @@ export async function render(io: CliIo, file: string, options: RenderOptions): P
       EXIT.usage,
     );
   }
+  if (options.animate && options.format === 'png') {
+    throw new CliError('--animate needs --format svg: a PNG cannot move.', EXIT.usage);
+  }
+  const look: Look = {
+    connectors: choice('connectors', options.connectors, CONNECTORS, DEFAULT_LOOK.connectors),
+    fill: choice('fill', options.fill, FILLS, DEFAULT_LOOK.fill),
+    finish: choice('finish', options.finish, FINISHES, DEFAULT_LOOK.finish),
+  };
   const packs = (options.iconPack ?? []).map(parseIconPack);
   const themeIds = Object.keys(themes);
   const theme = options.theme ?? 'enterprise-light';
@@ -105,7 +126,12 @@ export async function render(io: CliIo, file: string, options: RenderOptions): P
   if (!options.json)
     findings.filter((d) => d.severity !== 'info' || options.verbose).forEach(report);
 
-  const svg = renderSvg(model, layout, { theme: theme as ThemeId, icons });
+  const svg = renderSvg(model, layout, {
+    theme: theme as ThemeId,
+    icons,
+    ...look,
+    animate: options.animate ?? false,
+  });
   if (options.output !== undefined) {
     try {
       const target = resolve(io.cwd, options.output);
@@ -157,6 +183,18 @@ async function svgToPng(svg: string, scale: number): Promise<Uint8Array> {
   })
     .render()
     .asPng();
+}
+
+function choice<T extends string>(
+  name: string,
+  value: string | undefined,
+  allowed: readonly T[],
+  fallback: T,
+): T {
+  if (value === undefined) return fallback;
+  const found = allowed.find((a) => a === value);
+  if (found) return found;
+  throw new CliError(`--${name} must be one of ${allowed.join(', ')}; got "${value}".`, EXIT.usage);
 }
 
 const PROVIDERS: readonly ProviderId[] = ['azure', 'aws', 'gcp'];

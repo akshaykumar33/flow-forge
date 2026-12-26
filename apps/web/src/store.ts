@@ -1,11 +1,11 @@
 import { create } from 'zustand';
 import type { Diagnostic, GraphModel, Inference } from '@flowforge/core';
 import type { LayoutResult } from '@flowforge/layout';
-import type { ThemeId } from '@flowforge/renderer';
+import type { ThemeId, Look } from '@flowforge/renderer';
 import type { NamingProfile, Suggestion } from '@flowforge/transforms';
 import { EMPTY_DECISIONS, suggestionKey, type Decisions } from './decisions';
 import { EXAMPLES } from './examples';
-import type { Workspace } from './storage';
+import { EDITOR_LOOK, type Workspace } from './storage';
 
 export type SideTab = 'source' | 'outline' | 'naming';
 
@@ -27,6 +27,7 @@ interface PipelineOutput {
   baseModel?: GraphModel;
   layout?: LayoutResult;
   svg?: string;
+  movingSvg?: string;
   /** Logo file per node, for the nodes that show an official logo. */
   logos?: Record<string, string>;
   diagnostics: Diagnostic[];
@@ -40,11 +41,16 @@ interface EditorState {
   theme: ThemeId;
   /** Whether recognised nodes show an icon for their kind. */
   icons: boolean;
+  look: Look;
+  /** Whether light moves along the connections. */
+  moving: boolean;
   model?: GraphModel;
   /** The model before the naming rule, which previews compare against. */
   baseModel?: GraphModel;
   layout?: LayoutResult;
   svg?: string;
+  /** The same drawing with light moving along its connections. */
+  movingSvg?: string;
   /** Logo file per node, for the nodes that show an official logo. */
   logos: Record<string, string>;
   diagnostics: Diagnostic[];
@@ -67,6 +73,8 @@ interface EditorState {
   setSource(source: string): void;
   setTheme(theme: ThemeId): void;
   setIcons(icons: boolean): void;
+  setLook(look: Partial<Look>): void;
+  setMoving(moving: boolean): void;
   setResult(result: PipelineOutput): void;
   /** Forgets the diagram, for an empty document, so nothing stale can be shown or exported. */
   clearResult(): void;
@@ -110,6 +118,8 @@ export const useEditor = create<EditorState>((set) => {
     source: EXAMPLES[0]!.source,
     theme: 'clay',
     icons: true,
+    look: EDITOR_LOOK,
+    moving: false,
     logos: {},
     diagnostics: [],
     suggestions: [],
@@ -124,15 +134,17 @@ export const useEditor = create<EditorState>((set) => {
     setSource: (source) => set({ source }),
     setTheme: (theme) => set({ theme }),
     setIcons: (icons) => set({ icons }),
+    setLook: (look) => set((state) => ({ look: { ...state.look, ...look } })),
+    setMoving: (moving) => set({ moving }),
     // A failed parse keeps the last good diagram on screen, so a typo never blanks the canvas.
-    setResult: ({ model, baseModel, svg, layout, logos, diagnostics, suggestions }) =>
+    setResult: ({ model, baseModel, svg, movingSvg, layout, logos, diagnostics, suggestions }) =>
       set((state) => ({
         diagnostics,
         busy: false,
         // The canvas needs these to describe the same diagram, so they only change together.
         ...(model &&
           layout &&
-          svg !== undefined && { model, baseModel, layout, svg, logos: logos ?? {} }),
+          svg !== undefined && { model, baseModel, layout, svg, movingSvg, logos: logos ?? {} }),
         ...(suggestions && { suggestions }),
         selectedId: (model ?? state.model)?.nodes.some((n) => n.id === state.selectedId)
           ? state.selectedId
@@ -144,6 +156,7 @@ export const useEditor = create<EditorState>((set) => {
         baseModel: undefined,
         layout: undefined,
         svg: undefined,
+        movingSvg: undefined,
         logos: {},
         diagnostics: [],
         suggestions: [],
@@ -172,8 +185,8 @@ export const useEditor = create<EditorState>((set) => {
         selectedId: undefined,
         flowFrom: undefined,
       })),
-    restore: ({ title, source, theme, icons, decisions }) =>
-      set({ title, source, icons, decisions, ...(theme && { theme }) }),
+    restore: ({ title, source, theme, icons, look, moving, decisions }) =>
+      set({ title, source, icons, look, moving, decisions, ...(theme && { theme }) }),
     setNaming: (naming) =>
       decide(({ naming: _previous, ...rest }) => (naming ? { ...rest, naming } : rest)),
     accept: (s) =>

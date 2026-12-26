@@ -1,11 +1,32 @@
-import type { ArrowHead, GraphEdge, GraphModel, GraphNode } from '@flowforge/core';
-import { contentOffset, lineHeight, type LayoutResult, type TextStyle } from '@flowforge/layout';
-import { toneOf } from './categories.js';
+import {
+  isSymbol,
+  takesIcon,
+  type ArrowHead,
+  type GraphEdge,
+  type GraphModel,
+  type GraphNode,
+} from '@flowforge/core';
+import {
+  contentOffset,
+  lineHeight,
+  shapeOutline,
+  type LayoutResult,
+  type TextStyle,
+} from '@flowforge/layout';
+import { connectorPath } from './connectors.js';
 import { color, escapeXml, num } from './escape.js';
+import { isDark, nodeColours, type Look } from './look.js';
+import { pathData, PRINT, roughen, SKETCH } from './pen.js';
 import { shapeMarkup } from './shapes.js';
 import { themes, type Theme, type ThemeId } from './themes.js';
 
-export interface RenderOptions {
+export interface RenderOptions extends Partial<Look> {
+  /**
+   * Adds light that runs along every connection, in the direction of its arrow. It is CSS inside
+   * the file, so it also plays where an SVG is shown as an image. People who asked their system
+   * for less motion, and programs without animation, see the still diagram.
+   */
+  animate?: boolean;
   /** A built-in theme id or a full custom theme. Default `enterprise-light`. */
   theme?: ThemeId | Theme;
   /** Prefix for ids inside the SVG, so several diagrams can share one HTML page. */
@@ -41,19 +62,26 @@ export function renderSvg(
 ): string {
   const theme = resolveTheme(options.theme);
   const prefix = (options.idPrefix ?? 'ff').replace(/[^A-Za-z0-9_-]/g, '');
-  const nodeFont = options.nodeFont ?? { fontSize: 14, fontWeight: 500 };
-  const edgeFont = options.edgeLabelFont ?? { fontSize: 12, fontWeight: 400 };
-  const titleFont = options.groupTitleFont ?? { fontSize: 12, fontWeight: 600 };
+  // The handwriting font is narrower and smaller than the fonts layout measured for.
+  const drawn = (font: TextStyle): TextStyle =>
+    options.finish === 'sketch' ? { ...font, fontSize: Math.round(font.fontSize * 1.15) } : font;
+  const nodeFont = drawn(options.nodeFont ?? { fontSize: 14, fontWeight: 500 });
+  const edgeFont = drawn(options.edgeLabelFont ?? { fontSize: 12, fontWeight: 400 });
+  const titleFont = drawn(options.groupTitleFont ?? { fontSize: 12, fontWeight: 600 });
   const title = options.title ?? 'Flowchart';
+  const pen = options.finish === 'sketch' ? SKETCH : PRINT;
+  const fontFamily =
+    options.finish === 'sketch' ? `'Patrick Hand', ${theme.fontFamily}` : theme.fontFamily;
   const width = Math.ceil(layout.width);
   const height = Math.ceil(layout.height);
 
   const out: string[] = [];
   out.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="${prefix}-title ${prefix}-desc" font-family="${escapeXml(theme.fontFamily)}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="${prefix}-title ${prefix}-desc" font-family="${escapeXml(fontFamily)}">`,
     `<title id="${prefix}-title">${escapeXml(title)}</title>`,
     `<desc id="${prefix}-desc">${escapeXml(describe(model))}</desc>`,
     `<defs>${markers(prefix, theme)}</defs>`,
+    ...(options.animate ? [flowStyle(prefix)] : []),
     `<rect width="100%" height="100%" fill="${theme.background}"/>`,
   );
 
@@ -66,7 +94,11 @@ export function renderSvg(
     out.push(
       `<g data-group-id="${escapeXml(group.id)}">`,
       `<title>${escapeXml(group.label)}</title>`,
-      `<rect x="${num(box.x)}" y="${num(box.y)}" width="${num(box.width)}" height="${num(box.height)}" rx="10" fill="${theme.groupFill}" stroke="${theme.groupStroke}" stroke-width="${num(theme.strokeWidth)}"/>`,
+      pen.rect(
+        box,
+        10,
+        `fill="${theme.groupFill}" stroke="${theme.groupStroke}" stroke-width="${num(theme.strokeWidth)}"`,
+      ),
       textBlock(
         box.title.lines,
         box.title.x,
@@ -85,10 +117,13 @@ export function renderSvg(
     if (edge.stroke === 'invisible') continue;
     const route = layout.edges[edge.id]!;
     if (route.points.length < 2) continue;
-    const d = route.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${num(p.x)} ${num(p.y)}`).join('');
+    const line = connectorPath(route.points, options.connectors);
+    const heads = markerRefs(edge, prefix);
     out.push(
       `<g data-edge-id="${escapeXml(edge.id)}">`,
-      `<path d="${d}" stroke="${theme.edge}" ${strokeStyle(edge, theme)}${markerRefs(edge, prefix)}/>`,
+      // One pass even when sketched: two would give every line two arrowheads.
+      `<path d="${pathData(pen === SKETCH ? roughen(line, false, 0) : line)}" stroke="${theme.edge}" ${strokeStyle(edge, theme)}${heads}/>`,
+      ...(options.animate ? [flowLines(edge, pathData(line), prefix, theme, heads)] : []),
       '</g>',
     );
   }
@@ -117,12 +152,14 @@ export function renderSvg(
   out.push('</g>');
 
   const paintFor = (node: GraphNode) => {
-    const tone = toneOf(node.inferences.find((i) => i.key === 'category')?.value);
-    const stroke = (tone && theme.tones?.[tone]) ?? theme.nodeStroke;
+    const colours = nodeColours(theme, node, options.fill);
+    const width = theme.strokeWidth * (options.fill === 'outline' ? 1.4 : 1);
     return {
-      fill: `fill="${theme.nodeFill}"`,
-      solid: `fill="${stroke}"`,
-      stroke: `stroke="${stroke}" stroke-width="${num(theme.strokeWidth)}"`,
+      fill: `fill="${colours.fill}"`,
+      solid: `fill="${colours.tone}"`,
+      stroke: `stroke="${colours.stroke}" stroke-width="${num(width)}"`,
+      // Notes have no fill, so their words sit on the canvas.
+      text: takesIcon(node.shape) ? colours.text : theme.nodeText,
     };
   };
   out.push('<g class="ff-nodes">');
@@ -135,10 +172,14 @@ export function renderSvg(
       icon && box.icon
         ? box.icon.y + box.icon.height + 6 + (box.lines.length * lineHeight(nodeFont)) / 2
         : box.y + box.height / 2 + offset.y;
+    const paint = paintFor(node);
     out.push(
       `<g data-node-id="${escapeXml(node.id)}">`,
       `<title>${escapeXml(node.label)}</title>`,
-      shapeMarkup(node.shape, box, paintFor(node)),
+      ...(options.finish === 'shadow' && takesIcon(node.shape) && !isSymbol(node.shape)
+        ? [shadow(pathData(shapeOutline(node.shape, box)), theme)]
+        : []),
+      shapeMarkup(node.shape, box, paint, pen),
       ...(icon && box.icon ? [iconImage(icon, box.icon)].filter(Boolean) : []),
       ...(box.lines.length > 0
         ? [
@@ -147,7 +188,7 @@ export function renderSvg(
               box.x + box.width / 2 + offset.x,
               textCy,
               nodeFont,
-              theme.nodeText,
+              paint.text,
               'middle',
               true,
             ),
@@ -158,6 +199,47 @@ export function renderSvg(
   }
   out.push('</g>', '</svg>');
   return out.join('\n') + '\n';
+}
+
+/**
+ * A soft shadow from three faint copies of the shape. A blur filter would look the same but makes
+ * panning a large diagram slow, and some SVG programs ignore it.
+ */
+function shadow(d: string, theme: Theme): string {
+  const opacity = isDark(theme.background) ? 0.2 : 0.045;
+  const copies = [1.5, 3.5, 6].map(
+    (y) =>
+      `<path d="${d}Z" fill="#000000" fill-opacity="${opacity}" transform="translate(0 ${y})"/>`,
+  );
+  return `<g class="ff-shadow">${copies.join('')}</g>`;
+}
+
+const DASH = [8, 16] as const;
+
+function flowStyle(prefix: string): string {
+  const period = DASH[0] + DASH[1];
+  return (
+    `<style>@media (prefers-reduced-motion:no-preference){` +
+    `.${prefix}-flow{opacity:1;animation:${prefix}-flow 1s linear infinite}` +
+    `.${prefix}-flow-back{animation-direction:reverse}}` +
+    `@keyframes ${prefix}-flow{to{stroke-dashoffset:-${period}}}</style>`
+  );
+}
+
+/** Invisible until the style above shows it. Lines without one clear direction stay still. */
+function flowLines(
+  edge: GraphEdge,
+  d: string,
+  prefix: string,
+  theme: Theme,
+  heads: string,
+): string {
+  if ((edge.arrowStart === 'none') === (edge.arrowEnd === 'none')) return '';
+  const back = edge.arrowEnd === 'none' ? ` ${prefix}-flow-back` : '';
+  const layer = (width: number, strength: number, extra = '') =>
+    `<path class="${prefix}-flow${back}" d="${d}" opacity="0" stroke="${theme.accent}" stroke-opacity="${strength}" stroke-width="${num(width)}" stroke-linecap="round" stroke-dasharray="${DASH.join(' ')}"${extra}/>`;
+  // The heads are drawn again so the light passes behind them.
+  return layer(theme.strokeWidth * 5, 0.2) + layer(theme.strokeWidth * 1.8, 1, heads);
 }
 
 function resolveTheme(theme: ThemeId | Theme | undefined): Theme {

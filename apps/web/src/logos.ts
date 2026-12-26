@@ -86,9 +86,12 @@ export function logoFor(model: GraphModel, node: Node, index: LogoIndex): string
   return own(index[provider], logoKey(label));
 }
 
-/** A logo as `RenderOptions.icons` wants it: unaltered, on a white tile where it could vanish. */
-export function logoBadge(svg: string, file: string, dark: boolean): string {
-  if (!dark || !file.startsWith('brands/')) return svg;
+/**
+ * A logo as `RenderOptions.icons` wants it: unaltered, on a white tile where it could vanish. That
+ * is every logo on a node filled with a strong colour, and brand logos on dark themes.
+ */
+export function logoBadge(svg: string, file: string, dark: boolean, onColour = false): string {
+  if (!onColour && (!dark || !file.startsWith('brands/'))) return svg;
   const placed = svg.replace('<svg ', '<svg x="5" y="5" width="22" height="22" ');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#ffffff"/>${placed}</svg>`;
 }

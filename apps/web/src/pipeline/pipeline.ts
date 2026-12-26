@@ -2,7 +2,16 @@ import type { Diagnostic, GraphModel } from '@flowforge/core';
 import { checkReadability, layoutModel, type ELK, type LayoutResult } from '@flowforge/layout';
 import { parse } from '@flowforge/parser';
 import { recognizeServicesTransform } from '@flowforge/providers';
-import { glyphBadge, glyphFor, renderSvg, themes, type ThemeId } from '@flowforge/renderer';
+import {
+  DEFAULT_LOOK,
+  glyphBadge,
+  glyphFor,
+  nodeColours,
+  renderSvg,
+  themes,
+  type Look,
+  type ThemeId,
+} from '@flowforge/renderer';
 import {
   applySuggestion,
   namingTransform,
@@ -20,6 +29,8 @@ export interface PipelineResult {
   baseModel?: GraphModel;
   layout?: LayoutResult;
   svg?: string;
+  /** The same drawing with light moving along its connections. */
+  movingSvg?: string;
   /** Logo file per node, for the nodes that show an official logo. */
   logos?: Record<string, string>;
   diagnostics: Diagnostic[];
@@ -33,6 +44,7 @@ export interface PipelineOptions {
   title?: string;
   /** Draw an official logo, or else a generic icon, on every node. */
   icons?: boolean;
+  look?: Look;
 }
 
 /**
@@ -63,7 +75,13 @@ export class Pipeline {
   /** Resolves with `undefined` when a newer run has started meanwhile. */
   async run(
     source: string,
-    { theme, decisions = EMPTY_DECISIONS, title = 'Diagram', icons = false }: PipelineOptions,
+    {
+      theme,
+      decisions = EMPTY_DECISIONS,
+      title = 'Diagram',
+      icons = false,
+      look = DEFAULT_LOOK,
+    }: PipelineOptions,
   ): Promise<PipelineResult | undefined> {
     const seq = ++this.seq;
     try {
@@ -92,7 +110,7 @@ export class Pipeline {
         // A rule that no longer fits leaves the labels alone and says why.
         if (named.ok) model = named.model;
       }
-      const result = await this.layout(seq, model, { theme, title, icons }, diagnostics);
+      const result = await this.layout(seq, model, { theme, title, icons, look }, diagnostics);
       return result && { ...result, baseModel, suggestions };
     } catch (error) {
       if (seq !== this.seq) return undefined;
@@ -103,22 +121,24 @@ export class Pipeline {
   private async layout(
     seq: number,
     model: GraphModel,
-    { theme, title, icons }: { theme: ThemeId; title: string; icons: boolean },
+    { theme, title, icons, look }: Required<Omit<PipelineOptions, 'decisions'>>,
     earlier: Diagnostic[],
   ): Promise<PipelineResult | undefined> {
     try {
       const logos = icons ? await this.library.forModel(model) : new Map<string, never>();
       if (seq !== this.seq) return undefined;
-      const drawn = icons ? iconsFor(model, theme, logos) : {};
+      const drawn = icons ? iconsFor(model, theme, logos, look.fill) : {};
       const { layout, diagnostics } = await layoutModel(model, {
         elk: await this.loadElk(),
         iconNodeIds: new Set(Object.keys(drawn)),
         iconSize: 30,
       });
       if (seq !== this.seq) return undefined;
+      const options = { theme, title, icons: drawn, ...look };
       return {
         model,
-        svg: renderSvg(model, layout, { theme, title, icons: drawn }),
+        svg: renderSvg(model, layout, options),
+        movingSvg: renderSvg(model, layout, { ...options, animate: true }),
         layout,
         logos: Object.fromEntries([...logos].map(([id, { file }]) => [id, file])),
         diagnostics: [...earlier, ...diagnostics, ...checkReadability(model, layout)],
@@ -140,6 +160,7 @@ function iconsFor(
   model: GraphModel,
   theme: ThemeId,
   logos: ReadonlyMap<string, { file: string; svg: string }>,
+  fill: Look['fill'],
 ): Record<string, string> {
   const dark = appearanceOf(theme) === 'dark';
   return Object.fromEntries(
@@ -148,8 +169,13 @@ function iconsFor(
       return [
         node.id,
         logo
-          ? logoBadge(logo.svg, logo.file, dark)
-          : glyphBadge(glyphFor(node), iconColour(model, node, themes[theme])),
+          ? logoBadge(logo.svg, logo.file, dark, fill === 'solid')
+          : glyphBadge(
+              glyphFor(node),
+              fill === 'solid'
+                ? nodeColours(themes[theme], node, fill).text
+                : iconColour(model, node, themes[theme]),
+            ),
       ];
     }),
   );

@@ -82,7 +82,8 @@ test('switching theme re-renders with that theme', async ({ page }) => {
 test('exports SVG, Mermaid and JSON as downloads', async ({ page }) => {
   await page.getByLabel('Diagram title').fill('Shop Front');
   for (const [name, file] of [
-    [/SVG/, 'shop-front.svg'],
+    [/SVG vector/, 'shop-front.svg'],
+    [/Animated SVG/, 'shop-front-animated.svg'],
     [/Mermaid/, 'shop-front.mmd'],
     [/FlowForge/, 'shop-front.json'],
   ] as const) {
@@ -235,4 +236,33 @@ test('flowchart shapes are drawn, and symbols stay reachable without a label', a
   await tab(page, 'Outline').click();
   await page.getByRole('button', { name: 'begin' }).click();
   await expect(inspector(page)).toContainText('start');
+});
+
+test('the look can be changed and is remembered', async ({ page }) => {
+  await page.getByRole('button', { name: 'Theme' }).click();
+  await page
+    .getByRole('radiogroup', { name: 'Colour' })
+    .getByRole('radio', { name: 'Bold' })
+    .click();
+  await page.getByRole('radio', { name: 'Hand-drawn' }).click();
+  await expect(canvas(page).locator('svg').first()).toHaveAttribute('font-family', /Patrick Hand/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Saved in this browser')).toBeVisible();
+  await page.reload();
+  await expect(canvas(page).locator('svg').first()).toHaveAttribute('font-family', /Patrick Hand/);
+  await page.getByRole('button', { name: 'Theme' }).click();
+  await expect(page.getByRole('radio', { name: 'Bold' })).toBeChecked();
+});
+
+test('light moves along the arrows, except where motion is reduced', async ({ page }) => {
+  await page.getByRole('button', { name: 'Theme' }).click();
+  await page.getByRole('switch', { name: /Moving connections/ }).click();
+  await page.keyboard.press('Escape');
+  const light = canvas(page).locator('[class~="ff-flow"]').first();
+  await expect(light).toHaveCSS('opacity', '1');
+  const offset = () => light.evaluate((el) => getComputedStyle(el).strokeDashoffset);
+  const before = await offset();
+  await expect.poll(offset).not.toBe(before);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(light).toHaveCSS('opacity', '0');
 });
