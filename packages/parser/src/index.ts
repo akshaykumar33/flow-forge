@@ -8,7 +8,14 @@ export {
 } from './parse.js';
 export { SHAPE_NAMES } from './shape-names.js';
 export { isSafeId, toMermaid, type EmitResult } from './emit.js';
-export { editSource, type Edit, type EditResult, type LineStyle } from './edit.js';
+export {
+  editSource,
+  type Edit,
+  type EditResult,
+  type LineStyle,
+  type Position,
+  type Size,
+} from './edit.js';
 
 /** Browser entry: Mermaid uses the real `window`. Node resolves `./node.js` instead. */
 export const parse = createParser(

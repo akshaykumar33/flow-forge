@@ -202,3 +202,87 @@ describe('editSource', () => {
     }
   });
 });
+
+describe('placing by hand', () => {
+  it('writes positions and sizes as classes, each on its own line, and takes them back', async () => {
+    const place = (nodes: Extract<Edit, { type: 'place' }>['nodes'], source?: string) =>
+      edited({ type: 'place', nodes }, source);
+    const first = await place({
+      user: { position: { x: 0, y: -40 } },
+      kv: { position: { x: 300, y: 20 }, size: { width: 200, height: 90 } },
+    });
+    expect(first.rewritten).toBe(false);
+    expect(changed(first.source)).toEqual({
+      gone: [],
+      new: ['  class user at-0-m40', '  class kv at-300-20', '  class kv size-200-90'],
+    });
+    expect(first.model.nodes.find((n) => n.id === 'user')?.position).toEqual({ x: 0, y: -40 });
+
+    const moved = await place({ kv: { position: { x: 310, y: 20 } } }, first.source);
+    expect(changed(moved.source, first.source)).toEqual({
+      gone: ['  class kv at-300-20'],
+      new: ['  class kv at-310-20'],
+    });
+    const back = await place(
+      { user: { position: null }, kv: { position: null, size: null } },
+      moved.source,
+    );
+    expect(back.source).toBe(SOURCE);
+  });
+
+  it('keeps a position when the node is renamed, and drops it with the node', async () => {
+    const { source } = await edited({ type: 'place', nodes: { kv: { position: { x: 1, y: 2 } } } });
+    const renamed = await edited({ type: 'set-node', id: 'kv', label: 'Vault' }, source);
+    expect(renamed.model.nodes.find((n) => n.id === 'kv')?.position).toEqual({ x: 1, y: 2 });
+    const removed = await edited({ type: 'remove-node', id: 'kv' }, source);
+    expect(removed.source).not.toContain('kv');
+  });
+
+  it('adds copies with their connections, inside the group they came from', async () => {
+    const { nodes, edges } = await model(SOURCE);
+    const copy = (id: string) => ({ ...nodes.find((n) => n.id === id)!, id: `${id}_2` });
+    const result = await edited({
+      type: 'add',
+      nodes: [copy('app'), { ...copy('user'), position: { x: 5, y: 5 } }],
+      edges: [{ ...edges.find((e) => e.source === 'user')!, source: 'user_2', target: 'app_2' }],
+    });
+    expect(result.rewritten).toBe(false);
+    expect(changed(result.source).gone).toEqual([]);
+    expect(result.model.nodes.find((n) => n.id === 'app_2')?.groupId).toBe('vnet');
+  });
+
+  it('takes a node out of its group, and moves it to another, without writing the rest again', async () => {
+    const source =
+      'flowchart LR\n  %% mine\n  subgraph g\n    a[A]\n    b\n  end\n  subgraph h\n    c\n  end\n';
+    const out = await edited({ type: 'move-node', id: 'a' }, source);
+    expect(out.rewritten).toBe(false);
+    expect(out.source).toContain('%% mine');
+    expect(out.model.nodes.find((n) => n.id === 'a')?.groupId).toBeUndefined();
+    const over = await edited({ type: 'move-node', id: 'a', groupId: 'h' }, source);
+    expect(over.rewritten).toBe(false);
+    expect(over.source).toContain('    c\n    a[A]\n');
+  });
+
+  it('makes several changes together, or none', async () => {
+    const both = await editSource(
+      'flowchart LR\n  a --> b\n',
+      [
+        { type: 'place', nodes: { a: { position: { x: 1, y: 1 } } } },
+        { type: 'add-node', id: 'c', label: 'C', shape: 'star', position: { x: 9, y: 9 } },
+      ],
+      parse,
+    );
+    expect(both.ok && both.source).toBe(
+      'flowchart LR\n  a --> b\n  class a at-1-1\n  c["C"]\n  class c shape-star\n  class c at-9-9\n',
+    );
+    const none = await editSource(
+      'flowchart LR\n  a --> b\n',
+      [
+        { type: 'remove-node', id: 'a' },
+        { type: 'remove-node', id: 'ghost' },
+      ],
+      parse,
+    );
+    expect(none.ok).toBe(false);
+  });
+});

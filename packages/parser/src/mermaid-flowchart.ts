@@ -93,6 +93,8 @@ export function flowDbToModel(db: MermaidFlowDb): { model: GraphModel; diagnosti
       shape: toShape(vertex, diagnostics),
       ...optional('icon', toIcon(vertex, diagnostics)),
       ...optional('motion', fromClass(vertex.classes, 'motion', NODE_MOTIONS)),
+      ...optional('position', toPosition(vertex.classes)),
+      ...optional('size', toSize(vertex.classes)),
       ...optional('groupId', parentOf.get(vertex.id)),
       inferences: [],
     });
@@ -139,6 +141,28 @@ function fromClass<T extends string>(
     .map((name) => ({ name, at: (classes ?? []).lastIndexOf(`${kind}-${name}`) }))
     .filter(({ at }) => at >= 0)
     .sort((a, b) => b.at - a.at)[0]?.name;
+}
+
+/** Two whole numbers in a class, such as `at-120-m40`, where m is a minus sign. */
+function pairFrom(
+  classes: readonly string[] | undefined,
+  kind: 'at' | 'size',
+): [number, number] | undefined {
+  const pattern = new RegExp(`^${kind}-(m?)(\\d{1,6})-(m?)(\\d{1,6})$`);
+  const match = (classes ?? []).flatMap((name) => pattern.exec(name) ?? []).slice(-5);
+  if (match.length === 0) return undefined;
+  const number = (minus: string, digits: string) => (minus ? 0 - Number(digits) : Number(digits));
+  return [number(match[1]!, match[2]!), number(match[3]!, match[4]!)];
+}
+
+function toPosition(classes: readonly string[] | undefined) {
+  const at = pairFrom(classes, 'at');
+  return at && { x: at[0], y: at[1] };
+}
+
+function toSize(classes: readonly string[] | undefined) {
+  const [width = 0, height = 0] = pairFrom(classes, 'size') ?? [];
+  return width > 0 && height > 0 ? { width, height } : undefined;
 }
 
 function toMotion(edge: { animate?: boolean; animation?: string; classes?: string[] }) {
