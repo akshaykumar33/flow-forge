@@ -8,7 +8,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { DRAG_TYPE, placeOnSelection, setDragged, setIcon, type LibraryItem } from '../editing';
 import { iconOf, loadCatalog, logoUrl } from '../logos';
 import { sanitizeSvg } from '../sanitize';
-import { LINE_MOTION_NAMES, LINES, NODE_MOTION_NAMES, SHAPE_LIST } from '../shapes';
+import {
+  LINE_MOTION_NAMES,
+  LINES,
+  NODE_MOTION_NAMES,
+  SHAPE_SECTIONS,
+  SHAPES,
+  type LineKind,
+} from '../shapes';
 import { useEditor } from '../store';
 import { MaskIcon } from '../ui/Glyph';
 
@@ -35,6 +42,8 @@ const PAGE = 60;
 interface Entry {
   key: string;
   set: SetId;
+  /** The heading it is under in its collection. */
+  section?: string;
   name: string;
   /** Other words that find it. */
   words: string;
@@ -77,21 +86,35 @@ const still = () => (
     <Prohibit aria-hidden className="size-5 text-muted" />
   </span>
 );
+const lineSection = ({ stroke, bend }: LineKind) =>
+  bend
+    ? 'Corners'
+    : { solid: 'Solid', dotted: 'Dashed', thick: 'Thick', invisible: 'Hidden' }[stroke];
 const ONE_WAY = { stroke: 'solid', arrowStart: 'none', arrowEnd: 'arrow' } as const;
 
 /** What FlowForge draws itself. Logos and icons are lists that load when first needed. */
 const DRAWN: Entry[] = [
-  ...SHAPE_LIST.map(([shape, name]): Entry => ({
-    key: `shape ${shape}`,
-    set: 'shapes',
-    name,
-    words: `${shape} shape`,
-    item: { type: 'node', label: name.split(',')[0]!, shape },
-    picture: () => <Drawing svg={shapePreview(shape)} />,
-  })),
+  ...SHAPE_SECTIONS.flatMap(([section, shapes]) =>
+    shapes.map((shape): Entry => ({
+      key: `shape ${shape}`,
+      set: 'shapes',
+      section,
+      name: SHAPES[shape],
+      words: `${shape} shape ${section}`,
+      item: { type: 'node', label: SHAPES[shape].split(',')[0]!, shape },
+      picture: () =>
+        // Text has no outline to show.
+        shape === 'text' ? (
+          <span className="grid h-10 place-items-center font-serif text-[22px]">Aa</span>
+        ) : (
+          <Drawing svg={shapePreview(shape)} />
+        ),
+    })),
+  ),
   ...LINES.map(({ id, name, words, ...line }): Entry => ({
     key: `line ${id}`,
     set: 'lines',
+    section: lineSection({ id, name, words, ...line }),
     name,
     words,
     // A corner style keeps the rest of the line as it is.
@@ -101,6 +124,7 @@ const DRAWN: Entry[] = [
   ...LINE_MOTIONS.map((motion): Entry => ({
     key: `line-motion ${motion}`,
     set: 'motion',
+    section: 'For lines',
     name: LINE_MOTION_NAMES[motion],
     words: 'animation animated moving motion line connection',
     item: { type: 'line-motion', motion },
@@ -109,6 +133,7 @@ const DRAWN: Entry[] = [
   {
     key: 'line-motion none',
     set: 'motion',
+    section: 'For lines',
     name: 'Still line',
     words: 'stop no animation motion connection',
     item: { type: 'line-motion', motion: 'none' },
@@ -117,6 +142,7 @@ const DRAWN: Entry[] = [
   ...NODE_MOTIONS.map((motion): Entry => ({
     key: `node-motion ${motion}`,
     set: 'motion',
+    section: 'For boxes',
     name: NODE_MOTION_NAMES[motion],
     words: 'animation animated moving motion node box effect',
     item: { type: 'node-motion', motion },
@@ -125,6 +151,7 @@ const DRAWN: Entry[] = [
   {
     key: 'node-motion none',
     set: 'motion',
+    section: 'For boxes',
     name: 'Still node',
     words: 'stop no animation motion box',
     item: { type: 'node-motion', motion: 'none' },
@@ -140,9 +167,10 @@ const title = (name: string) => {
 async function loadEntries(): Promise<Entry[]> {
   const { logos, icons } = await loadCatalog();
   return [
-    ...icons.map(([id, words]): Entry => ({
+    ...icons.map(([id, words, section]): Entry => ({
       key: `icon ${id}`,
       set: 'icons',
+      section,
       name: title(id),
       words,
       icon: `ph:${id}-duotone`,
@@ -202,6 +230,21 @@ function Tile({ entry, choosing }: { entry: Entry; choosing: boolean }) {
   );
 }
 
+/** A collection under its own headings, the biggest first after those with an order of their own. */
+function inSections(entries: Entry[], whole: string, limit: number) {
+  const bySection = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    const name = entry.section ?? whole;
+    bySection.set(name, [...(bySection.get(name) ?? []), entry]);
+  }
+  let left = limit;
+  return [...bySection].flatMap(([name, all]) => {
+    const shown = all.slice(0, left);
+    left -= shown.length;
+    return shown.length > 0 ? [{ name, entries: shown }] : [];
+  });
+}
+
 /** Everything that can be put in a diagram: drag it onto the canvas, or click it. */
 export function InsertPanel() {
   const [chosen, setSet] = useState<SetId>(lastSet);
@@ -244,7 +287,7 @@ export function InsertPanel() {
           name,
           entries: entries.slice(0, (limit / PAGE) * PER_KIND),
         }))
-    : [{ name: SETS.find(([id]) => id === set)![1], entries: found.slice(0, limit) }];
+    : inSections(found, SETS.find(([id]) => id === set)![1], limit);
   const left = found.length - sections.reduce((sum, { entries }) => sum + entries.length, 0);
 
   return (
@@ -309,7 +352,11 @@ export function InsertPanel() {
       <div className="min-h-0 flex-1 overflow-auto px-4">
         {sections.map(({ name, entries }) => (
           <section key={name} aria-label={name} className="mb-5">
-            {searching && <h3 className="mb-1 px-1 text-xs text-muted">{name}</h3>}
+            {(searching || sections.length > 1 || entries[0]?.section !== undefined) && (
+              <h3 className="sticky top-0 z-[1] bg-side px-1 py-1.5 text-xs font-medium text-muted">
+                {name}
+              </h3>
+            )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-1">
               {entries.map((entry) => (
                 <Tile key={entry.key} entry={entry} choosing={choosing} />

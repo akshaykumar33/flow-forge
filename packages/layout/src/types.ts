@@ -33,6 +33,10 @@ export interface GroupLayout extends Box {
 export interface LayoutResult {
   width: number;
   height: number;
+  /**
+   * Present when nodes were placed by hand: the point in their coordinates that is drawn at (0, 0).
+   */
+  origin?: Point;
   nodes: Record<string, NodeLayout>;
   edges: Record<string, EdgeLayout>;
   groups: Record<string, GroupLayout>;

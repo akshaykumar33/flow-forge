@@ -10,9 +10,12 @@ import {
   type GraphNode,
   type NodeShape,
 } from '@flowforge/core';
+import { isPlaced, layoutFree } from './free.js';
 import { contentOffset, meetOutline, sizeAround } from './outline.js';
+import type { Route } from './route.js';
 import { estimateTextWidth, lineHeight, wrapText } from './text.js';
 import type {
+  Box,
   EdgeLayout,
   GroupLayout,
   LayoutResult,
@@ -130,16 +133,20 @@ export async function layoutModel(
     const lines = symbol ? [] : wrapText(node.label, maxLabelWidth, nodeFont, measure);
     nodeLines.set(node.id, lines);
     const icon = hasIcon(node) ? iconSize : 0;
-    const size = nodeSize(node, lines, nodeFont, measure, icon, model.direction);
+    const size = atLeast(node, nodeSize(node, lines, nodeFont, measure, icon, model.direction));
     elkNodes.set(node.id, { id: node.id, ...size });
   }
 
   const groupTitles = new Map<string, string[]>();
+  const groupSizes = new Map<string, { width: number; height: number }>();
+  const groupTops = new Map<string, number>();
   for (const group of model.groups) {
     const lines = wrapText(group.label, maxLabelWidth * 1.5, titleFont, measure);
     groupTitles.set(group.id, lines);
     const titleHeight = lines.length * lineHeight(titleFont) + 12;
     const titleWidth = Math.max(...lines.map((l) => measure(l, titleFont))) + GROUP_PADDING * 2;
+    groupSizes.set(group.id, { width: titleWidth, height: titleHeight + GROUP_PADDING });
+    groupTops.set(group.id, GROUP_PADDING + titleHeight);
     elkNodes.set(group.id, {
       id: group.id,
       layoutOptions: {
@@ -202,20 +209,43 @@ export async function layoutModel(
     return { id: edge.id, sources: [edge.source], targets: [edge.target], labels };
   });
 
-  const elk = options.elk ?? (await loadDefaultElk());
-  const result = await elk.layout(root);
-
-  const placed = new Map<string, ElkNode>();
-  const collect = (node: ElkNode) => {
-    placed.set(node.id, node);
-    node.children?.forEach(collect);
+  const arrange = async (): Promise<Arrangement> => {
+    if (isPlaced(model)) {
+      return layoutFree({
+        model,
+        nodeSizes: new Map(model.nodes.map((n) => [n.id, box(elkNodes.get(n.id)!)])),
+        groupSizes,
+        padding: { side: GROUP_PADDING, top: groupTops },
+        labelSizes: new Map(root.edges!.flatMap((e) => e.labels!.map((l) => [e.id, box(l)]))),
+        nodeSpacing: options.nodeSpacing ?? 40,
+        layerSpacing: options.layerSpacing ?? 64,
+      });
+    }
+    const elk = options.elk ?? (await loadDefaultElk());
+    const result = await elk.layout(root);
+    const boxes = new Map<string, Box>();
+    const collect = (node: ElkNode) => {
+      boxes.set(node.id, box(node));
+      node.children?.forEach(collect);
+    };
+    collect(result);
+    const routes = (result.edges ?? []).map(
+      ({ id, sections, labels }) =>
+        [
+          id,
+          {
+            points: (sections ?? []).flatMap(sectionPoints),
+            ...(labels?.[0] && { label: box(labels[0]) }),
+          },
+        ] as const,
+    );
+    return { ...box(result), boxes, routes: new Map(routes) };
   };
-  collect(result);
-  const placedEdges = new Map((result.edges ?? []).map((e) => [e.id, e]));
+  const { boxes: placed, routes, width, height, origin } = await arrange();
 
   const nodes: Record<string, NodeLayout> = {};
   for (const node of model.nodes) {
-    const nodeBox = box(placed.get(node.id)!);
+    const nodeBox = rounded(placed.get(node.id)!);
     const offset = contentOffset(node.shape, nodeBox.height);
     nodes[node.id] = {
       ...nodeBox,
@@ -240,7 +270,7 @@ export async function layoutModel(
 
   const groups: Record<string, GroupLayout> = {};
   for (const group of model.groups) {
-    const g = box(placed.get(group.id)!);
+    const g = rounded(placed.get(group.id)!);
     const lines = groupTitles.get(group.id)!;
     groups[group.id] = {
       ...g,
@@ -272,18 +302,15 @@ export async function layoutModel(
 
   const edges: Record<string, EdgeLayout> = {};
   for (const edge of model.edges) {
-    const placedEdge = placedEdges.get(edge.id)!;
-    const points = dedupe((placedEdge.sections ?? []).flatMap(sectionPoints));
+    const route = routes.get(edge.id)!;
+    const points = dedupe(route.points.map((p) => ({ x: round(p.x), y: round(p.y) })));
     meetShapes(points, edge.source, edge.target);
-    const label = placedEdge.labels?.[0];
+    const { label } = route;
     edges[edge.id] = {
       points,
       ...(label && {
         label: {
-          x: round(label.x ?? 0),
-          y: round(label.y ?? 0),
-          width: label.width ?? 0,
-          height: label.height ?? 0,
+          ...rounded(label),
           lines: edgeLabelLines.get(edge.id)!,
         },
       }),
@@ -292,14 +319,34 @@ export async function layoutModel(
 
   return {
     layout: {
-      width: round(result.width ?? 0),
-      height: round(result.height ?? 0),
+      width: round(width),
+      height: round(height),
+      ...(origin && { origin }),
       nodes,
       edges,
       groups,
     },
     diagnostics,
   };
+}
+
+interface Arrangement {
+  width: number;
+  height: number;
+  origin?: Point;
+  /** Nodes and groups. */
+  boxes: ReadonlyMap<string, Box>;
+  routes: ReadonlyMap<string, Route>;
+}
+
+/** The size a node was given, unless its label needs more room. */
+function atLeast({ shape, size }: GraphNode, needed: { width: number; height: number }) {
+  if (!size || isSymbol(shape)) return needed;
+  const width = Math.max(size.width, needed.width);
+  const height = Math.max(size.height, needed.height);
+  if (shape !== 'circle' && shape !== 'double-circle') return { width, height };
+  const side = Math.max(width, height);
+  return { width: side, height: side };
 }
 
 function nodeSize(
@@ -371,7 +418,14 @@ function dedupe(points: Point[]): Point[] {
   return points.filter((p, i) => i === 0 || p.x !== points[i - 1]!.x || p.y !== points[i - 1]!.y);
 }
 
-function box(node: ElkNode) {
+const rounded = ({ x, y, width, height }: Box): Box => ({
+  x: round(x),
+  y: round(y),
+  width: round(width),
+  height: round(height),
+});
+
+function box(node: Partial<Box>): Box {
   return {
     x: round(node.x ?? 0),
     y: round(node.y ?? 0),

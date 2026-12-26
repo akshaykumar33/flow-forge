@@ -15,6 +15,8 @@ import {
   freeEdgeId,
   isSafeId,
   nodeClasses,
+  positionClass,
+  sizeClass,
   toMermaid,
 } from './emit.js';
 import type { ParseResult } from './parse.js';
@@ -29,8 +31,21 @@ export interface LineStyle {
   motion?: LineMotion | 'none';
 }
 
+export type Position = NonNullable<GraphNode['position']>;
+export type Size = NonNullable<GraphNode['size']>;
+
 /** One change to a diagram, as made by hand on a canvas. */
 export type Edit =
+  /**
+   * Puts nodes somewhere, or gives them a size. `null` leaves it to FlowForge again. Nodes that
+   * are not in the diagram are passed over.
+   */
+  | {
+      type: 'place';
+      nodes: Readonly<Record<string, { position?: Position | null; size?: Size | null }>>;
+    }
+  /** Adds copies, or something from another diagram. A group that is not here is left out. */
+  | { type: 'add'; nodes: readonly GraphNode[]; edges: readonly GraphEdge[] }
   | {
       type: 'add-node';
       id: string;
@@ -38,6 +53,7 @@ export type Edit =
       shape: NodeShape;
       icon?: string;
       groupId?: string;
+      position?: Position;
       /** Also draw a line from this node to the new one. */
       from?: string;
       line?: LineStyle;
@@ -75,8 +91,28 @@ const MAX_ATTEMPTS = 16;
  * Makes one change in Mermaid text, touching as little of it as possible. Text is never trusted to
  * mean what it seems to: every attempt is parsed, and only accepted when the result is exactly the
  * old diagram with the change made. When no small edit works, the diagram is written again.
+ * Several changes are made in order, and either all of them are or none.
  */
 export async function editSource(
+  source: string,
+  edit: Edit | readonly [Edit, ...Edit[]],
+  parse: (source: string) => Promise<ParseResult>,
+): Promise<EditResult> {
+  if (!isList(edit)) return editOnce(source, edit, parse);
+  let result = await editOnce(source, edit[0], parse);
+  for (const next of edit.slice(1)) {
+    if (!result.ok) return result;
+    const { rewritten } = result;
+    result = await editOnce(result.source, next, parse);
+    if (result.ok) result = { ...result, rewritten: result.rewritten || rewritten };
+  }
+  return result;
+}
+
+const isList = (edit: Edit | readonly [Edit, ...Edit[]]): edit is readonly [Edit, ...Edit[]] =>
+  Array.isArray(edit);
+
+async function editOnce(
   source: string,
   edit: Edit,
   parse: (source: string) => Promise<ParseResult>,
@@ -146,8 +182,31 @@ function applyEdit(model: GraphModel, edit: Edit): GraphModel | string {
     newEdge(source, target, line),
   ];
   switch (edit.type) {
+    case 'place': {
+      return {
+        ...model,
+        nodes: model.nodes.map((n) => {
+          const to = edit.nodes[n.id];
+          if (!to) return n;
+          const entries = Object.entries({ ...n, ...to });
+          return Object.fromEntries(entries.filter(([, v]) => v !== null)) as GraphNode;
+        }),
+      };
+    }
+    case 'add': {
+      const bad = edit.nodes.find((n) => !isSafeId(n.id) || nodeExists(n.id) || groupExists(n.id));
+      if (bad) return `"${bad.id}" cannot be used as an id here.`;
+      const nodes = edit.nodes.map(({ groupId, ...n }) =>
+        groupId !== undefined && groupExists(groupId) ? { ...n, groupId } : n,
+      );
+      return {
+        ...model,
+        nodes: [...model.nodes, ...nodes],
+        edges: [...model.edges, ...edit.edges],
+      };
+    }
     case 'add-node': {
-      const { id, label, shape, icon, groupId, from } = edit;
+      const { id, label, shape, icon, groupId, from, position } = edit;
       if (!isSafeId(id)) return `"${id}" cannot be used as an id.`;
       if (nodeExists(id) || groupExists(id)) return `"${id}" is already in the diagram.`;
       if (groupId !== undefined && !groupExists(groupId)) return `There is no group "${groupId}".`;
@@ -158,6 +217,7 @@ function applyEdit(model: GraphModel, edit: Edit): GraphModel | string {
         shape,
         inferences: [],
         ...(icon !== undefined && { icon }),
+        ...(position && { position }),
         ...(groupId !== undefined && { groupId }),
       };
       return {
@@ -231,7 +291,12 @@ function fingerprint({ direction, nodes, edges, groups }: GraphModel): string {
   const sorted = (rows: unknown[][]) => rows.map((row) => JSON.stringify(row)).sort();
   return JSON.stringify([
     direction,
-    sorted(nodes.map((n) => [n.id, n.label, n.shape, n.groupId, n.icon, n.motion])),
+    sorted(
+      nodes.map((n) => [
+        ...[n.id, n.label, n.shape, n.groupId, n.icon, n.motion],
+        ...[n.position?.x, n.position?.y, n.size?.width, n.size?.height],
+      ]),
+    ),
     sorted(
       edges.map((e) => [
         ...[e.source, e.target, e.label, e.stroke],
@@ -320,10 +385,13 @@ const splice = (text: string, start: number, end: number, insert: string) =>
 const lineStart = (text: string, at: number) => text.lastIndexOf('\n', at - 1) + 1;
 const indentAt = (text: string, at: number) => /^[ \t]*/.exec(text.slice(lineStart(text, at)))![0];
 
+/** The classes FlowForge uses for what Mermaid has no syntax for. */
+const OURS = '(?:(?:shape|motion)-[a-z-]+|(?:at|size)-m?\\d+-m?\\d+)';
+
 /** The text without the lines where FlowForge keeps settings of one node or connection. */
 function withoutSettings(text: string, id: string, isEdge: boolean): string {
   const settings = isEdge ? `|${id}@\\{[^{}\\n]*\\}` : '';
-  const own = `^[ \\t]*(?:class ${id} (?:shape|motion)-[a-z-]+${settings})[ \\t]*;?[ \\t]*(?:\\n|$)`;
+  const own = `^[ \\t]*(?:class ${id} ${OURS}${settings})[ \\t]*;?[ \\t]*(?:\\n|$)`;
   return text.replace(new RegExp(own, 'gm'), '');
 }
 const withLines = (text: string, lines: string[]) =>
@@ -344,6 +412,31 @@ function edgeLines(text: string, to: string, edge: GraphEdge): string[] {
 /** Small edits that may do it, likeliest first. */
 function attempts(text: string, before: GraphModel, wanted: GraphModel, edit: Edit): string[] {
   switch (edit.type) {
+    case 'place':
+      return [
+        placed(
+          text,
+          Object.fromEntries(
+            Object.entries(edit.nodes).filter(([id]) => before.nodes.some((n) => n.id === id)),
+          ),
+        ),
+      ];
+    case 'add': {
+      const added = wanted.nodes.slice(before.nodes.length);
+      let next = withLines(
+        text,
+        added.filter((n) => n.groupId === undefined).map((n) => declaration(n)),
+      );
+      for (const node of added) {
+        if (node.groupId === undefined) continue;
+        const inside = intoGroup(next, node.groupId, declaration(node))[0];
+        if (inside === undefined) return [];
+        next = inside;
+      }
+      next = withLines(next, added.flatMap(nodeClasses));
+      for (const edge of edit.edges) next = withLines(next, edgeLines(next, edge.target, edge));
+      return [next];
+    }
     case 'add-node': {
       const node = declaration(edit);
       const { from, id, line, groupId } = edit;
@@ -362,15 +455,21 @@ function attempts(text: string, before: GraphModel, wanted: GraphModel, edit: Ed
       const edge = newEdge(edit.source, edit.target, edit.line);
       return [withLines(text, edgeLines(text, edit.target, edge))];
     }
-    case 'move-node':
-      return edit.groupId === undefined ? [] : intoGroup(text, edit.groupId, edit.id);
+    case 'move-node': {
+      const { taken, statement } = withoutOwnLine(text, edit.id);
+      if (edit.groupId === undefined) return statement ? [withLines(taken, [statement])] : [];
+      return [
+        ...(statement ? intoGroup(taken, edit.groupId, statement) : []),
+        ...intoGroup(text, edit.groupId, edit.id),
+      ];
+    }
     case 'set-node': {
       const node = wanted.nodes.find((n) => n.id === edit.id)!;
       const words = declaration(node);
       const base = withoutSettings(text, edit.id, false);
       const own = scan(base).tokens.filter((t) => t.id === edit.id);
       const replace = (t: Token) => {
-        const inline = /^:::(?:shape|motion)-[a-z-]+/.exec(base.slice(t.end))?.[0] ?? '';
+        const inline = new RegExp(`^:::${OURS}`).exec(base.slice(t.end))?.[0] ?? '';
         return splice(base, t.start, t.end + inline.length, words);
       };
       return [
@@ -405,6 +504,51 @@ function attempts(text: string, before: GraphModel, wanted: GraphModel, edit: Ed
     case 'remove-node':
       return [];
   }
+}
+
+/** Writes positions and sizes, each on the line where it already was. */
+function placed(
+  source: string,
+  nodes: Readonly<Record<string, { position?: Position | null; size?: Size | null }>>,
+): string {
+  let text = source;
+  const write = (id: string, kind: 'at' | 'size', name: string | undefined) => {
+    const line = new RegExp(
+      `^[ \\t]*class ${id} ${kind}-m?\\d+-m?\\d+[ \\t]*;?[ \\t]*(?:\\n|$)`,
+      'gm',
+    );
+    let written = false;
+    text = text.replace(line, () => {
+      if (written || name === undefined) return '';
+      written = true;
+      return `  class ${id} ${name}\n`;
+    });
+    if (!written && name !== undefined) text = withLines(text, [`class ${id} ${name}`]);
+  };
+  for (const [id, { position, size }] of Object.entries(nodes)) {
+    if (position !== undefined) write(id, 'at', position ? positionClass(position) : undefined);
+    if (size !== undefined) write(id, 'size', size ? sizeClass(size) : undefined);
+  }
+  return text;
+}
+
+/** Takes out the lines that only mention one node, and gives back the one that describes it. */
+function withoutOwnLine(text: string, id: string): { taken: string; statement?: string } {
+  let taken = text;
+  let statement: string | undefined;
+  for (const token of scan(text)
+    .tokens.filter((t) => t.id === id)
+    .reverse()) {
+    const from = lineStart(taken, token.start);
+    const newline = taken.indexOf('\n', token.end);
+    const to = newline < 0 ? taken.length : newline;
+    const line = taken.slice(from, to).trim();
+    const rest = line.slice(token.end - token.start);
+    if (!line.startsWith(id) || !/^(?::::[\w-]+)?\s*;?$/.test(rest)) continue;
+    if (statement === undefined || token.declared) statement = line;
+    taken = taken.slice(0, from) + taken.slice(to + 1);
+  }
+  return { taken, ...(statement !== undefined && { statement }) };
 }
 
 /** Arrows with their labels, the one most likely to be this edge first. */

@@ -1,6 +1,6 @@
 'use client';
 
-import { CornersOut, FolderOpen, Minus, Plus, Shapes } from '@phosphor-icons/react';
+import { CornersOut, FolderOpen, MagicWand, Minus, Plus, Shapes } from '@phosphor-icons/react';
 import { pickFile } from '../actions';
 import { EXAMPLES } from '../examples';
 import { IconButton } from '../ui/IconButton';
@@ -8,10 +8,12 @@ import { Inspector } from './Inspector';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type DragEvent,
+  type MouseEvent,
   type PointerEvent,
   type WheelEvent,
 } from 'react';
@@ -26,7 +28,12 @@ import { sanitizeSvg } from '../sanitize';
 import { useEditor } from '../store';
 import { Glyph } from '../ui/Glyph';
 import { showTrace, TONE_NAMES, tonesIn, traceNode, traceTone } from '../trace';
-import { DiagramTools, EdgeBar, edgeAt, hit, DROP_REACH } from './CanvasTools';
+import { copyText, duplicate, moveNodes, paste, tidyUp } from '../arrange';
+import { edgeAt, hit, titleAt } from '../hit';
+import { groupsWithin, membersOf, snap } from '../placing';
+import { CanvasMenu } from './CanvasMenu';
+import { DiagramTools, EdgeBar, DROP_REACH, type Moving } from './CanvasTools';
+import { SelectionBar } from './SelectionBar';
 import { Minimap } from './Minimap';
 import { DRAG_TYPE, getDragged, place, removeSelection, setDragged } from '../editing';
 
@@ -39,6 +46,38 @@ const INSPECTOR = 332;
 const NARROW = 768;
 /** Zoom at which 14px labels are still comfortable to read on a phone. */
 const READABLE = 0.75;
+/** How near another node's edge or middle a move is pulled onto it, in screen pixels. */
+const SNAP_REACH = 6;
+/** How far an arrow key moves the selection, and how long after the last press it is written. */
+const NUDGE = 8;
+const NUDGE_DELAY_MS = 300;
+const ARROWS: Record<string, Point> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+/** Whether keys pressed there belong to something else: a field, a menu, a dialog. */
+const isBusy = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest(
+    'input, textarea, select, [contenteditable="true"], [role="menu"], [role="dialog"], [role="listbox"]',
+  ) !== null;
+
+interface Press {
+  /** Where the pointer is, and where it went down. */
+  x: number;
+  y: number;
+  start: Point;
+  moved: boolean;
+  /** What dragging does. */
+  does: 'pan' | 'move' | 'select';
+  ids: readonly string[];
+  /** Pressing with one of these keys adds to the selection, or takes away from it. */
+  adding: boolean;
+  nodeId?: string;
+}
+
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
 /**
@@ -48,7 +87,7 @@ const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 export function Canvas() {
   const { source, svg, movingSvg, moving, look, model, layout, theme, selectedId, select, reveal } =
     useEditor();
-  const { selectEdge, startRename, showTab } = useEditor();
+  const { selectEdge, selectMany, selectedIds, startRename, showTab, documentKey } = useEditor();
   const { flowFrom, setFlowFrom, playRequest, openSource } = useEditor();
   const safeSvg = useMemo(() => {
     const shown = moving ? movingSvg : svg;
@@ -63,9 +102,13 @@ export function Canvas() {
   const [glide, setGlide] = useState(false);
   const [box, setBox] = useState({ width: 0, height: 0 });
   // The node under the pointer is read at press time: pointer capture retargets later events.
-  const drag = useRef<{ x: number; y: number; moved: boolean; nodeId?: string } | undefined>(
-    undefined,
-  );
+  const drag = useRef<Press | undefined>(undefined);
+  const [moved, setMoving] = useState<Moving>();
+  // What was dropped stays where it is on screen until the new drawing takes over.
+  const carried = moved?.layout === layout ? moved : undefined;
+  /** Corners of the frame being drawn around nodes to select, in the drawing. */
+  const [frame, setFrame] = useState<[Point, Point]>();
+  const [menuAt, setMenuAt] = useState<Point>();
 
   const lastClick = useRef<{ at: number; x: number; y: number; nodeId?: string }>({
     at: -Infinity,
@@ -75,7 +118,6 @@ export function Canvas() {
 
   const width = layout?.width;
   const height = layout?.height;
-  const inspecting = selectedId !== undefined;
   /** True until the user pans or zooms: then the view is theirs, and is only nudged. */
   const fitted = useRef(true);
   const fit = useCallback(
@@ -85,7 +127,7 @@ export function Canvas() {
       const wide = box.width >= NARROW;
       const margin = wide ? MARGIN.x : 16;
       const free = {
-        width: box.width - 2 * margin - (wide && inspecting ? INSPECTOR - margin : 0),
+        width: box.width - 2 * margin,
         height: box.height - MARGIN.top - MARGIN.bottom,
       };
       const whole = Math.min(free.width / width, free.height / height, 1.5);
@@ -98,16 +140,36 @@ export function Canvas() {
         y: MARGIN.top + Math.max(0, (free.height - height * zoom) / 2),
       });
     },
-    [width, height, inspecting],
+    [width, height],
   );
 
-  // Re-fit when the diagram's size, the canvas or the inspector changes, never while the user has
-  // their own view. Not on every edit, because most edits keep the same layout size.
+  // Re-fit when the diagram's size or the canvas changes, never while the user has their own view. Not on every edit, because most edits keep the same layout size.
   const shown = useRef('');
+  const keepsPlace = useRef(false);
+  const last = useRef<{ layout: typeof layout; documentKey: object } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const before = last.current;
+    last.current = { layout, documentKey };
+    const origin = layout?.origin;
+    keepsPlace.current =
+      origin !== undefined && before?.layout !== undefined && before.documentKey === documentKey;
+    if (!origin || !keepsPlace.current || before?.layout === layout) return;
+    // The corner of the drawing moves when something goes past it. Everything else must not.
+    const old = before!.layout!.origin ?? { x: 0, y: 0 };
+    if (origin.x === old.x && origin.y === old.y) return;
+    setGlide(false);
+    setView((v) => ({
+      ...v,
+      x: v.x + (origin.x - old.x) * v.zoom,
+      y: v.y + (origin.y - old.y) * v.zoom,
+    }));
+  }, [layout, documentKey]);
   useEffect(() => {
     const diagram = `${width}x${height}`;
     const changed = shown.current !== diagram;
     shown.current = diagram;
+    // Placed by hand: the drawing stays under the pointer instead.
+    if (changed && keepsPlace.current) return;
     if (!changed && !fitted.current) return;
     setGlide(!changed);
     fit(true);
@@ -120,6 +182,9 @@ export function Canvas() {
     observer.observe(viewport.current!);
     return () => observer.disconnect();
   }, []);
+
+  /** Set while something that was dropped becomes the selection. */
+  const dropped = useRef(false);
 
   const centreOn = useCallback((x: number, y: number) => {
     const box = viewport.current?.getBoundingClientRect();
@@ -135,7 +200,11 @@ export function Canvas() {
     const node = selectedId && useEditor.getState().layout?.nodes[selectedId];
     const box = viewport.current?.getBoundingClientRect();
     if (!node || !box) return;
-    if (fitted.current && box.width >= NARROW) return;
+    if (dropped.current) {
+      // It was just put there by hand, in full view.
+      dropped.current = false;
+      return;
+    }
     const wide = box.width >= NARROW;
     const right = box.width - (wide ? INSPECTOR : 16);
     const bottom = box.height - (wide ? MARGIN.bottom : box.height * 0.55);
@@ -187,15 +256,48 @@ export function Canvas() {
     if (!layout) return void place(item, {});
     const at = toDiagram(e.clientX, e.clientY);
     const over = hit(layout, at);
+    fitted.current = false;
     void place(item, {
       ...over,
+      at,
       edgeId: over.nodeId === undefined ? edgeAt(layout, at, DROP_REACH / view.zoom) : undefined,
     });
   };
 
+  const nodeUnder = (target: EventTarget) =>
+    (target as Element).closest('[data-node-id]')?.getAttribute('data-node-id') ?? undefined;
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    const nodeId = (e.target as Element).closest('[data-node-id]')?.getAttribute('data-node-id');
-    drag.current = { x: e.clientX, y: e.clientY, moved: false, ...(nodeId && { nodeId }) };
+    if (e.button > 1) return;
+    const at = toDiagram(e.clientX, e.clientY);
+    const nodeId = nodeUnder(e.target);
+    const group = !nodeId && model && layout ? titleAt(layout, at) : undefined;
+    const ids =
+      nodeId === undefined
+        ? group === undefined
+          ? []
+          : membersOf(model!, group)
+        : selectedIds.includes(nodeId)
+          ? selectedIds
+          : [nodeId];
+    // A finger pans, unless what it touches is already selected: nodes fill a small screen.
+    const holds = e.pointerType !== 'touch' || ids.some((id) => selectedIds.includes(id));
+    const adding = e.shiftKey || e.ctrlKey || e.metaKey;
+    const editing = idle && e.button === 0;
+    drag.current = {
+      x: e.clientX,
+      y: e.clientY,
+      start: at,
+      moved: false,
+      does:
+        editing && ids.length > 0 && holds
+          ? 'move'
+          : editing && adding && nodeId === undefined
+            ? 'select'
+            : 'pan',
+      ids,
+      adding,
+      ...(nodeId !== undefined && { nodeId }),
+    };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -211,16 +313,70 @@ export function Canvas() {
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
     d.moved = true;
     setGlide(false);
+    const at = toDiagram(e.clientX, e.clientY);
+    if (d.does === 'select') return setFrame([d.start, at]);
+    if (d.does === 'move') {
+      if (!layout) return;
+      setHovered(undefined);
+      const by = { x: at.x - d.start.x, y: at.y - d.start.y };
+      const free = e.ctrlKey || e.metaKey;
+      const to = free ? { by, guides: [] } : snap(layout, d.ids, by, SNAP_REACH / view.zoom);
+      setMoving({ layout, ids: d.ids, ...to });
+      return;
+    }
     fitted.current = false;
     d.x = e.clientX;
     d.y = e.clientY;
     setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
   };
+  /** Writes a finished move into the source, or a copy when Alt is held. */
+  const settle = async ({ ids, by }: Moving, copy: boolean) => {
+    fitted.current = false;
+    if (copy) {
+      setMoving(undefined);
+      return duplicate(ids, by);
+    }
+    if (!ids.every((id) => selectedIds.includes(id))) {
+      dropped.current = ids.length === 1;
+      selectMany(ids);
+    }
+    if (!(await moveNodes(ids, by))) setMoving(undefined);
+  };
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const press = drag.current;
     drag.current = undefined;
-    // A click, not a pan: select the node that was pressed, or clear the selection.
-    if (!press || press.moved) return;
+    if (!press) return;
+    if (press.moved) {
+      if (press.does === 'select') {
+        const [a, b] = [press.start, toDiagram(e.clientX, e.clientY)];
+        setFrame(undefined);
+        const inside = Object.entries(layout?.nodes ?? {})
+          .filter(
+            ([, n]) =>
+              n.x < Math.max(a.x, b.x) &&
+              n.x + n.width > Math.min(a.x, b.x) &&
+              n.y < Math.max(a.y, b.y) &&
+              n.y + n.height > Math.min(a.y, b.y),
+          )
+          .map(([id]) => id);
+        selectMany([...new Set([...selectedIds, ...inside])]);
+      } else if (press.does === 'move' && carried) void settle(carried, e.altKey);
+      return;
+    }
+    // A click: select what was pressed, or clear the selection.
+    if (press.adding && press.ids.length > 0) {
+      // Not the first half of a double-click.
+      lastClick.current = { at: -Infinity, x: 0, y: 0 };
+      const { nodeId } = press;
+      const taken = nodeId !== undefined && selectedIds.includes(nodeId);
+      selectMany(
+        taken
+          ? selectedIds.filter((id) => id !== nodeId)
+          : [...new Set([...selectedIds, ...press.ids])],
+      );
+      return;
+    }
+    if (press.nodeId === undefined && press.ids.length > 0) return selectMany(press.ids);
     lastClick.current = {
       at: e.timeStamp,
       x: e.clientX,
@@ -253,6 +409,7 @@ export function Canvas() {
   }, []);
   const playback = usePlayback(plan.stages.length, onFrame);
   const { reset } = playback;
+  const idle = playback.state.stage < 0;
   const reducedMotion = useReducedMotion();
 
   // A different flow starts from the beginning. Declared before the overlay effect below, so the
@@ -289,23 +446,127 @@ export function Canvas() {
     playback.restart();
   }, [playRequest, playback]);
 
+  // While nodes move, the drawing itself shows them: moved, and without their old connections.
+  useLayoutEffect(() => {
+    const root = diagram.current;
+    if (!root || !model || !carried) return;
+    const ids = new Set(carried.ids);
+    const groups = groupsWithin(model, carried.ids);
+    const joined = new Set(
+      model.edges
+        .filter((e) => [e.source, e.target].some((id) => ids.has(id) || groups.has(id)))
+        .map((e) => e.id),
+    );
+    const changed: SVGElement[] = [];
+    const each = (kind: string, among: ReadonlySet<string>, apply: (el: SVGElement) => void) => {
+      for (const el of root.querySelectorAll<SVGElement>(`[data-${kind}-id]`)) {
+        if (!among.has(el.getAttribute(`data-${kind}-id`)!)) continue;
+        apply(el);
+        changed.push(el);
+      }
+    };
+    const move = (el: SVGElement) =>
+      el.setAttribute('transform', `translate(${carried.by.x} ${carried.by.y})`);
+    each('node', ids, move);
+    each('group', groups, move);
+    each('edge', joined, (el) => (el.style.visibility = 'hidden'));
+    return () => {
+      for (const el of changed) {
+        el.removeAttribute('transform');
+        el.style.removeProperty('visibility');
+      }
+    };
+  }, [carried, model]);
+
+  const nudge = useRef<{ by: Point; timer: ReturnType<typeof setTimeout> } | undefined>(undefined);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (e.key === 'Escape') select(undefined);
-      // Only from the canvas: a focused button or field has its own use for these keys.
-      const free = e.target === document.body || viewport.current?.contains(e.target as Node);
-      if (free && (e.key === 'Delete' || e.key === 'Backspace')) void removeSelection();
+      if (e.key === 'Escape') {
+        // First it lets go of what is being dragged.
+        if (drag.current?.moved && drag.current.does !== 'pan') {
+          drag.current = undefined;
+          setMoving(undefined);
+          setFrame(undefined);
+        } else select(undefined);
+        return;
+      }
+      if (isBusy(e.target) || !model || !layout) return;
+      const ids = selectedIds;
+      const command = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
+      if (e.key === 'Delete' || e.key === 'Backspace') void removeSelection();
+      else if (command && e.key === 'a') selectMany(model.nodes.map((n) => n.id));
+      else if (command && e.key === 'd') void duplicate(ids);
+      else {
+        // Tabs and lists use the arrow keys themselves.
+        const free = e.target === document.body || viewport.current?.contains(e.target as Node);
+        const arrow = ARROWS[e.key];
+        if (!arrow || !free || ids.length === 0 || !idle || command) return;
+        const step = e.shiftKey ? 1 : NUDGE;
+        const old = nudge.current;
+        clearTimeout(old?.timer);
+        const by = {
+          x: (old?.by.x ?? 0) + arrow.x * step,
+          y: (old?.by.y ?? 0) + arrow.y * step,
+        };
+        setMoving({ layout, ids, by, guides: [] });
+        const timer = setTimeout(() => {
+          nudge.current = undefined;
+          fitted.current = false;
+          void moveNodes(ids, by).then((done) => !done && setMoving(undefined));
+        }, NUDGE_DELAY_MS);
+        nudge.current = { by, timer };
+      }
+      e.preventDefault();
+    };
+    const onCopy = (e: ClipboardEvent) => {
+      // Text that someone selected on the page is what they want to copy.
+      if (isBusy(e.target) || !(window.getSelection()?.isCollapsed ?? true)) return;
+      const text = copyText();
+      if (text === undefined) return;
+      e.clipboardData?.setData('text/plain', text);
+      e.preventDefault();
+      if (e.type === 'cut') void removeSelection();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData('text/plain');
+      if (isBusy(e.target) || !text) return;
+      e.preventDefault();
+      void paste(text);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [select]);
+    window.addEventListener('copy', onCopy);
+    window.addEventListener('cut', onCopy);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('cut', onCopy);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [select, selectMany, selectedIds, model, layout, idle]);
+
+  /** The menu is about what was pressed, so that is selected first. */
+  const onContextMenu = (e: MouseEvent<HTMLDivElement>) => {
+    const at = toDiagram(e.clientX, e.clientY);
+    setMenuAt(at);
+    const nodeId = nodeUnder(e.target);
+    if (nodeId !== undefined) {
+      if (!selectedIds.includes(nodeId)) select(nodeId);
+      return;
+    }
+    const group = layout && titleAt(layout, at);
+    const edge = layout && edgeAt(layout, at, 9 / view.zoom);
+    if (group !== undefined && model) selectMany(membersOf(model, group));
+    else if (edge !== undefined) selectEdge(edge);
+    else select(undefined);
+  };
 
   // Double-click names a node. Selecting it slides the diagram and opens the inspector, so the
   // second click may land on either; it is caught first, and means the node that was clicked.
   useEffect(() => {
     let second = false;
-    const onPress = (e: MouseEvent) => {
+    const onPress = (e: globalThis.MouseEvent) => {
       const first = lastClick.current;
       if (e.type === 'pointerdown') {
         second =
@@ -335,7 +596,6 @@ export function Canvas() {
   const [hoveredTone, setHoveredTone] = useState<Tone>();
   const [pinnedTone, setPinnedTone] = useState<Tone>();
   const tones = useMemo(() => (model ? tonesIn(model) : []), [model]);
-  const idle = playback.state.stage < 0;
   useEffect(() => {
     const root = diagram.current?.querySelector('svg');
     if (!root || !model) return;
@@ -350,7 +610,6 @@ export function Canvas() {
 
   const blank = source.trim() === '';
   const colours = themes[theme];
-  const selected = selectedId ? layout?.nodes[selectedId] : undefined;
 
   return (
     <div
@@ -364,58 +623,72 @@ export function Canvas() {
       onDragLeave={() => setDropAt(undefined)}
       onDrop={onDrop}
     >
-      <div
-        ref={viewport}
-        role="img"
-        aria-label="Diagram canvas. Drag to pan, scroll to zoom, click a node to edit it."
-        className="h-full w-full canvas-dots cursor-grab touch-none select-none active:cursor-grabbing"
-        style={{
-          backgroundPosition: `${view.x}px ${view.y}px`,
-          backgroundSize: `${24 * view.zoom}px ${24 * view.zoom}px`,
+      <CanvasMenu
+        at={menuAt}
+        onFit={() => {
+          setGlide(true);
+          fit(false);
         }}
-        onPointerLeave={() => setHovered(undefined)}
-        onWheel={onWheel}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
       >
-        {svg && (
-          <div
-            className={`absolute left-0 top-0 origin-top-left ${glide ? 'transition-transform duration-300 ease-out-soft' : ''}`}
-            style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
-          >
+        <div
+          ref={viewport}
+          onContextMenu={onContextMenu}
+          onPointerCancel={() => {
+            drag.current = undefined;
+            setMoving(undefined);
+            setFrame(undefined);
+          }}
+          role="img"
+          aria-label="Diagram canvas. Drag a node to move it, drag the background to pan, scroll to zoom, click a node to edit it."
+          className="h-full w-full canvas-dots cursor-grab touch-none select-none active:cursor-grabbing"
+          style={{
+            backgroundPosition: `${view.x}px ${view.y}px`,
+            backgroundSize: `${24 * view.zoom}px ${24 * view.zoom}px`,
+          }}
+          onPointerLeave={() => setHovered(undefined)}
+          onWheel={onWheel}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+        >
+          {svg && (
             <div
-              ref={diagram}
-              // The page shows through: the diagram's own background is for exported files.
-              className="[&>svg>rect]:hidden [&_[data-node-id]]:cursor-pointer"
-              // Renderer output, escaped by construction and sanitised again (src/sanitize.ts).
-              dangerouslySetInnerHTML={html}
-            />
-            {/* An offset ring, so a selected node never looks like one the flow has reached. */}
-            {selected && (
+              className={`absolute left-0 top-0 origin-top-left ${glide ? 'transition-transform duration-300 ease-out-soft' : ''}`}
+              style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
+            >
               <div
-                data-testid="selection"
-                className="pointer-events-none absolute rounded-[11px]"
-                style={{
-                  left: selected.x - 5,
-                  top: selected.y - 5,
-                  width: selected.width + 10,
-                  height: selected.height + 10,
-                  boxShadow: `0 0 0 2px ${colours.accent}`,
-                }}
+                ref={diagram}
+                // The page shows through: the diagram's own background is for exported files.
+                className="[&>svg]:overflow-visible [&>svg>rect]:hidden [&_[data-node-id]]:cursor-move"
+                // Renderer output, escaped by construction and sanitised again (src/sanitize.ts).
+                dangerouslySetInnerHTML={html}
               />
-            )}
-            {layout && idle && (
-              <DiagramTools
-                layout={layout}
-                zoom={view.zoom}
-                dropAt={dropAt}
-                toDiagram={toDiagram}
-              />
-            )}
-          </div>
-        )}
-      </div>
+              {layout && idle && (
+                <DiagramTools
+                  layout={layout}
+                  zoom={view.zoom}
+                  dropAt={dropAt}
+                  moving={carried}
+                  toDiagram={toDiagram}
+                />
+              )}
+              {frame && (
+                <div
+                  data-testid="frame"
+                  className="pointer-events-none absolute bg-accent-soft"
+                  style={{
+                    left: Math.min(frame[0].x, frame[1].x),
+                    top: Math.min(frame[0].y, frame[1].y),
+                    width: Math.abs(frame[0].x - frame[1].x),
+                    height: Math.abs(frame[0].y - frame[1].y),
+                    boxShadow: `0 0 0 ${1 / view.zoom}px var(--accent)`,
+                  }}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      </CanvasMenu>
 
       {blank && (
         <div className="absolute inset-0 grid place-items-center overflow-auto p-8">
@@ -483,6 +756,7 @@ export function Canvas() {
 
       <Inspector />
       {layout && idle && <EdgeBar />}
+      {layout && idle && <SelectionBar />}
       {model && svg && (
         <FlowBar
           model={model}
@@ -500,6 +774,16 @@ export function Canvas() {
         hidden={!svg}
         className="floating absolute bottom-4 right-4 hidden h-10 items-center rounded-full px-1 lg:flex"
       >
+        {layout?.origin && (
+          <IconButton
+            side="top"
+            label="Tidy up: arrange everything again"
+            className="rounded-full"
+            onClick={() => void tidyUp()}
+          >
+            <MagicWand aria-hidden weight="duotone" className="text-accent" />
+          </IconButton>
+        )}
         <IconButton
           side="top"
           label="Zoom out"

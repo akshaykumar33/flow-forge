@@ -125,6 +125,12 @@ export const NodeSchema = z.object({
   /** A picture chosen in the source, as pack and name: `ph:bell-duotone`. */
   icon: z.string().regex(ICON).optional(),
   motion: z.enum(NODE_MOTIONS).optional(),
+  /** Where its middle was put by hand. Without one, FlowForge finds a place. */
+  position: z.object({ x: z.number().int(), y: z.number().int() }).optional(),
+  /** The size it was given by hand. It is never drawn too small for its label. */
+  size: z
+    .object({ width: z.number().int().positive(), height: z.number().int().positive() })
+    .optional(),
   groupId: z.string().min(1).optional(),
   sourceRange: SourceRangeSchema.optional(),
   inferences: z.array(InferenceSchema).default([]),

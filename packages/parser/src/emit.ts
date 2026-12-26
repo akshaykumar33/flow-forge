@@ -170,10 +170,25 @@ export function declaration({
 }
 
 /** Statements for what Mermaid has no syntax for. */
-export const nodeClasses = ({ id, shape, motion }: Pick<GraphNode, 'id' | 'shape' | 'motion'>) => [
+export const nodeClasses = ({
+  id,
+  shape,
+  motion,
+  position,
+  size,
+}: Pick<GraphNode, 'id' | 'shape' | 'motion' | 'position' | 'size'>) => [
   ...(isFigure(shape) ? [`class ${id} shape-${shape}`] : []),
   ...(motion ? [`class ${id} motion-${motion}`] : []),
+  ...(position ? [`class ${id} ${positionClass(position)}`] : []),
+  ...(size ? [`class ${id} ${sizeClass(size)}`] : []),
 ];
+
+/** A class cannot hold a minus sign before a number, so it is written as m. */
+const whole = (value: number) => (value < 0 ? `m${-value}` : String(value));
+export const positionClass = ({ x, y }: NonNullable<GraphNode['position']>) =>
+  `at-${whole(x)}-${whole(y)}`;
+export const sizeClass = ({ width, height }: NonNullable<GraphNode['size']>) =>
+  `size-${width}-${height}`;
 
 const CURVES: Record<Bend, string> = { sharp: 'stepAfter', rounded: 'rounded', curved: 'basis' };
 
