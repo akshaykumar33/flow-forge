@@ -1,4 +1,10 @@
-import { isSymbol, type LineMotion, type NodeMotion, type NodeShape } from '@flowforge/core';
+import {
+  isSymbol,
+  takesIcon,
+  type LineMotion,
+  type NodeMotion,
+  type NodeShape,
+} from '@flowforge/core';
 import { editSource, isSafeId, parse, type Edit, type LineStyle } from '@flowforge/parser';
 import type { Point } from '@flowforge/layout';
 import { toast } from 'sonner';
@@ -137,11 +143,25 @@ interface Target {
   at?: Point | undefined;
 }
 
+/**
+ * Puts a general icon on a node that is already there. A logo is a component of its own, so it
+ * becomes a new node instead.
+ */
+function iconChange(item: LibraryItem, nodeId: string | undefined): Edit | undefined {
+  if (item.type !== 'node' || !item.icon?.startsWith('ph:')) return undefined;
+  const node = useEditor.getState().model?.nodes.find((n) => n.id === nodeId);
+  return node && takesIcon(node.shape)
+    ? { type: 'set-node', id: node.id, icon: item.icon }
+    : undefined;
+}
+
 /** Puts a library item to use on whatever it was dropped on, or on what is selected. */
 export async function place(
   item: LibraryItem,
   { nodeId, edgeId, groupId, at }: Target,
 ): Promise<void> {
+  const icon = iconChange(item, nodeId);
+  if (icon) return void (await change(icon));
   switch (item.type) {
     case 'node':
       // Dropped on a node: it comes after that node.
@@ -179,6 +199,8 @@ export function placeOnSelection(item: LibraryItem): Promise<void> {
       () => undefined,
     );
   }
+  const icon = iconChange(item, node?.id);
+  if (icon) return change(icon).then(() => undefined);
   if (item.type === 'node') return insert(item, afterSelection()).then(() => undefined);
   return place(item, {
     nodeId: node?.id,

@@ -1,6 +1,6 @@
 'use client';
 
-import { LINE_MOTIONS, NODE_MOTIONS } from '@flowforge/core';
+import { LINE_MOTIONS, NODE_MOTIONS, takesIcon } from '@flowforge/core';
 import { linePreview, nodeMotionPreview, shapePreview } from '@flowforge/renderer';
 import { MagnifyingGlass, Prohibit } from '@phosphor-icons/react';
 import { RadioGroup } from 'radix-ui';
@@ -391,7 +391,11 @@ export function InsertPanel() {
           : line
             ? 'Click a line or a motion to change the selected connection.'
             : node
-              ? `Click to add after ${node.label || node.id}, or drag onto the diagram.`
+              ? searching && takesIcon(node.shape)
+                ? `Icons go on ${node.label || node.id}. Anything else is added after it.`
+                : set === 'icons' && takesIcon(node.shape)
+                  ? `Click an icon to put it on ${node.label || node.id}.`
+                  : `Click to add after ${node.label || node.id}, or drag onto the diagram.`
               : 'Drag onto the diagram, or click to add. FlowForge arranges it for you.'}
       </p>
     </div>
