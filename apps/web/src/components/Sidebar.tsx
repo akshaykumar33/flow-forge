@@ -1,14 +1,23 @@
 'use client';
 
-import { Code, SidebarSimple, TextAa, TreeStructure, type Icon } from '@phosphor-icons/react';
+import {
+  Code,
+  Shapes,
+  SidebarSimple,
+  TextAa,
+  TreeStructure,
+  type Icon,
+} from '@phosphor-icons/react';
 import { Tabs } from 'radix-ui';
 import { useEditor, type SideTab } from '../store';
 import { IconButton } from '../ui/IconButton';
+import { InsertPanel } from './InsertPanel';
 import { NamingPanel } from './NamingPanel';
 import { Outline } from './Outline';
 import { GOTO_LINE_EVENT, SourceEditor } from './SourceEditor';
 
 const TABS: [SideTab, string, Icon][] = [
+  ['insert', 'Insert', Shapes],
   ['source', 'Source', Code],
   ['outline', 'Outline', TreeStructure],
   ['naming', 'Naming', TextAa],
@@ -85,7 +94,7 @@ export function Sidebar() {
       </div>
       <Tabs.List
         aria-label="Sidebar"
-        className="mx-5 mb-4 grid shrink-0 grid-cols-3 rounded-[10px] bg-hover p-0.5"
+        className="mx-5 mb-4 @container grid shrink-0 grid-cols-4 rounded-[10px] bg-hover p-0.5"
       >
         {TABS.map(([id, label, Icon]) => (
           <Tabs.Trigger
@@ -93,12 +102,15 @@ export function Sidebar() {
             value={id}
             className="flex h-7 items-center justify-center gap-1.5 rounded-lg text-muted data-[state=active]:bg-raised data-[state=active]:font-medium data-[state=active]:text-ink data-[state=active]:shadow-sm"
           >
-            <Icon aria-hidden weight="duotone" className="size-4" />
+            <Icon aria-hidden weight="duotone" className="hidden size-4 @min-[340px]:block" />
             {label}
           </Tabs.Trigger>
         ))}
       </Tabs.List>
-      {/* Every panel stays mounted, so text undo and a half-written rule survive a tab switch. */}
+      <Tabs.Content value="insert" className="min-h-0 flex-1">
+        <InsertPanel />
+      </Tabs.Content>
+      {/* Every other panel stays mounted, so text undo and a half-written rule survive a tab switch. */}
       <Tabs.Content
         value="source"
         forceMount

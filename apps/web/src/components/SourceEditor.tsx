@@ -2,7 +2,7 @@
 
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { setDiagnostics } from '@codemirror/lint';
-import { EditorState, type Extension } from '@codemirror/state';
+import { EditorState, type Extension, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { useEffect, useRef } from 'react';
 import { mermaidLanguage } from '../mermaidLanguage';
@@ -81,9 +81,24 @@ export function SourceEditor() {
   // never mixes two documents; the toolbar's undo brings the previous document back.
   useEffect(() => {
     const editor = view.current;
-    if (editor && editor.state.doc.toString() !== source) {
-      editor.setState(EditorState.create({ doc: source, extensions: extensions.current }));
+    const old = editor?.state.doc.toString();
+    if (!editor || old === undefined || old === source) return;
+    let from = 0;
+    while (from < old.length && old[from] === source[from]) from++;
+    let kept = 0;
+    const most = Math.min(old.length, source.length) - from;
+    while (kept < most && old.at(-1 - kept) === source.at(-1 - kept)) kept++;
+    // A change made on the canvas touches a line or two: keep the place, and show the change.
+    if (from + kept > old.length / 2) {
+      const insert = source.slice(from, source.length - kept);
+      editor.dispatch({
+        changes: { from, to: old.length - kept, insert },
+        annotations: Transaction.addToHistory.of(false),
+        effects: EditorView.scrollIntoView(from + insert.length),
+      });
+      return;
     }
+    editor.setState(EditorState.create({ doc: source, extensions: extensions.current }));
   }, [source]);
 
   // Mark the lines the parser complained about, in the text itself.

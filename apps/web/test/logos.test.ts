@@ -1,14 +1,19 @@
 import type { GraphModel } from '@flowforge/core';
 import { SERVICES } from '@flowforge/providers';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { logoBadge, logoFor, type LogoIndex } from '../src/logos';
+import { logoBadge, logoFor, type CatalogEntry, type LogoIndex } from '../src/logos';
 // @ts-expect-error a build script, without types
 import { collectLogos } from '../scripts/logos.mjs';
 
 let index: LogoIndex;
 let files: Map<string, string>;
+let catalog: CatalogEntry[];
 beforeAll(async () => {
-  ({ index, files } = (await collectLogos()) as { index: LogoIndex; files: Map<string, string> });
+  ({ index, files, catalog } = (await collectLogos()) as {
+    index: LogoIndex;
+    files: Map<string, string>;
+    catalog: CatalogEntry[];
+  });
 }, 60_000);
 
 function find(label: string, group?: string, inferences: [string, string][] = []) {
@@ -35,6 +40,21 @@ function find(label: string, group?: string, inferences: [string, string][] = []
   } as GraphModel;
   return logoFor(model, node, index);
 }
+
+describe('the logo library', () => {
+  it('lists every logo once, and its label earns that logo on the diagram', () => {
+    expect(new Set(catalog.map((c) => c.file)).size).toBe(files.size);
+    const wrong = catalog.filter((c) => find(c.label) !== c.file);
+    expect(wrong.map((c) => `${c.label}: ${c.file}, not ${find(c.label)}`)).toEqual([]);
+  });
+
+  it('writes names the way people do', () => {
+    const names = catalog.map((c) => c.name);
+    for (const name of ['DynamoDB', 'API Gateway', 'PostgreSQL', 'BigQuery', 'Service Bus']) {
+      expect(names).toContain(name);
+    }
+  });
+});
 
 describe('logos', () => {
   it('has an official icon for every service FlowForge recognises', () => {

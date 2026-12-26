@@ -113,7 +113,6 @@ const SHORT_NAMES = {
     'vertex ai': 'vertexai',
     'pub sub': 'pubsub',
     kms: 'key management service',
-    maps: 'google maps platform',
   },
 };
 
@@ -151,6 +150,7 @@ function awsIcons() {
       .filter((f) => f.endsWith('.svg') && !f.includes('Dark'))
       .map((f) => ({
         name: basename(f, '.svg').replace(/^(Amazon|AWS)(?=.)/, ''),
+        maker: /^(Amazon|AWS)(?=.)/.exec(basename(f, '.svg'))?.[0] ?? 'AWS',
         svg: readFileSync(join(root, folder, f), 'utf8'),
       })),
   );
@@ -200,26 +200,86 @@ function gcpIcons() {
   return Object.keys(icons).map((name) => ({ name: name.replaceAll('-', ' '), svg: icon(name) }));
 }
 
+/** Names whose capitals cannot be worked out from a file name. */
+const SPELLINGS = `
+  DynamoDB DocumentDB CloudFront CloudWatch CloudFormation CloudTrail CloudSearch CloudShell CloudHSM
+  CloudEndure EventBridge OpenSearch SageMaker ElastiCache QuickSight AppSync AppFlow AppStream AppConfig
+  CodeBuild CodeCommit CodeDeploy CodePipeline CodeArtifact CodeStar CodeGuru CodeCatalyst DataSync
+  DataZone FSx GuardDuty HealthLake HealthOmics IoT GreenGrass FreeRTOS MemoryDB PrivateLink RoboMaker
+  WorkDocs WorkMail WorkSpaces DevOps NetApp MySQL PostgreSQL MariaDB MongoDB SQLite RabbitMQ NATS InfluxDB
+  Neo4j dbt GitHub GitLab CircleCI OpenTelemetry SonarQube DigitalOcean PayPal SendGrid WhatsApp Node.js
+  PHP TypeScript JavaScript FastAPI Next.js NestJS GraphQL npm OpenAI ChatGPT LangChain HubSpot SAP iOS
+  WordPress BigQuery Bigtable Pub/Sub AutoML AppSheet DataFlow OpenShift Express.js Vue.js
+  PyTorch TensorFlow MXNet VMware ZFS CodeWhisperer FinSpace GameLift AppFabric APIs SDKs HashiCorp nginx
+  A2I B2B SDK BI AI API CDN DNS GKE GPU HSM IAM ID IP KMS ML NAT OS SDK SQL SSO TPU VM VPC VPN WAF EC2 S3 SQS SNS EKS ECS
+`
+  .trim()
+  .split(/\s+/);
+const BY_WORD = new Map(SPELLINGS.map((s) => [s.toLowerCase().replace(/[^a-z0-9]/g, ''), s]));
+
+/** "ElasticLoadBalancing" or "cloud build" as a person would write it. */
+export function readable(name) {
+  const words = name
+    .replace('AIA2I', 'AI A2I')
+    // File names that run a small word into the one before it.
+    .replace(
+      /(Site|Distro|EKS|Lightsail|Lookout|Cost|Identity|Tools|Torch|Flow|Scaling|Extensions|Extractor|Instance|Cache|Support|Exchange|Glue|S3|MXNet|Flink|ONTAP|Kafka|Cassandra|Prometheus|Grafana|Airflow|Certificate|Red|Service|Server|Streaming|Workflows|Fsx|FSx|Cloud|Extension|Compute|Outposts|WAN|Windows|Lustre|Hat|OpenShift)(to|for|on|of|and|with|group)(?=[A-Z])/g,
+      '$1 $2 ',
+    )
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+  const key = (from, count) =>
+    words
+      .slice(from, from + count)
+      .join('')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  const joined = new Set(['to', 'for', 'on', 'of', 'and', 'with']);
+  const capital = (word) => word[0].toUpperCase() + word.slice(1);
+  const out = [];
+  for (let i = 0; i < words.length;) {
+    const size = [3, 2, 1].find((n) => i + n <= words.length && BY_WORD.has(key(i, n)));
+    out.push(
+      size
+        ? BY_WORD.get(key(i, size))
+        : joined.has(words[i]) && i > 0
+          ? words[i]
+          : capital(words[i]),
+    );
+    i += size ?? 1;
+  }
+  return out.join(' ');
+}
+
 /**
  * `index` maps each provider's service names, and brand names, to a file. `files` maps each file to
- * its SVG.
+ * its SVG. `catalog` lists them for the library.
  */
 export async function collectLogos() {
   const files = new Map();
+  /** What the shape library lists: a name to show, the label that earns the logo, and its file. */
+  const catalog = [];
   const index = { azure: {}, aws: {}, gcp: {}, brands: {} };
   const sets = { azure: await azureIcons(), aws: awsIcons(), gcp: gcpIcons() };
   for (const [set, icons] of Object.entries(sets)) {
-    for (const { name, svg } of icons) {
+    for (const { name, svg, maker } of icons) {
       const key = logoKey(name);
       if (!key || Object.hasOwn(index[set], key)) continue;
       const file = `${set}/${slug(name)}.svg`;
       files.set(file, normalise(svg));
       index[set][key] = file;
+      const shown = readable(name);
+      const prefix = maker ?? { azure: 'Azure', gcp: 'Google Cloud' }[set];
+      const label = shown.startsWith(`${prefix} `) ? shown : `${prefix} ${shown}`;
+      catalog.push({ set, name: shown, label, file });
     }
     // "Cloud Build" is also just "Build" once "Google Cloud" is taken off the front of a label.
     if (set === 'gcp') {
       for (const [key, file] of Object.entries(index.gcp)) {
-        if (key.startsWith('cloud') && key.length > 7) index.gcp[key.slice(5)] ??= file;
+        const short = key.replace(/^(?:google)?cloud/, '');
+        if (short.length > 2) index.gcp[short] ??= file;
       }
     }
     for (const [short, long] of Object.entries(SHORT_NAMES[set])) {
@@ -235,6 +295,8 @@ export async function collectLogos() {
     const [words, name] = entry.split('=');
     files.set(`brands/${name}.svg`, normalise(brand(name)));
     for (const w of words.split('|')) index.brands[w] = `brands/${name}.svg`;
+    const shown = readable(words.split('|')[0]);
+    catalog.push({ set: 'brands', name: shown, label: shown, file: `brands/${name}.svg` });
   }
-  return { index, files };
+  return { index, files, catalog };
 }

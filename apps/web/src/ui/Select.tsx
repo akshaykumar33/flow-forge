@@ -5,11 +5,14 @@ import { Select as Primitive } from 'radix-ui';
 export function Select({
   label,
   value,
+  placeholder,
   options,
   onChange,
 }: {
   label: string;
+  /** Empty shows the placeholder. */
   value: string;
+  placeholder?: string;
   options: readonly { value: string; name: string }[];
   onChange: (value: string) => void;
 }) {
@@ -20,7 +23,7 @@ export function Select({
         className="field flex items-center justify-between gap-2 text-left text-[13px] text-ink hover:bg-hover"
       >
         <span className="truncate">
-          <Primitive.Value />
+          <Primitive.Value placeholder={placeholder} />
         </span>
         <Primitive.Icon>
           <CaretDown aria-hidden className="size-3 shrink-0 text-muted" />

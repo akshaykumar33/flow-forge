@@ -235,7 +235,7 @@ test('flowchart shapes are drawn, and symbols stay reachable without a label', a
   await expect(page.getByRole('region', { name: 'Problems' })).toBeEmpty();
   await tab(page, 'Outline').click();
   await page.getByRole('button', { name: 'begin' }).click();
-  await expect(inspector(page)).toContainText('start');
+  await expect(inspector(page).getByRole('combobox', { name: 'Shape' })).toHaveText('Start');
 });
 
 test('the look can be changed and is remembered', async ({ page }) => {

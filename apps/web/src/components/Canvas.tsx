@@ -1,6 +1,6 @@
 'use client';
 
-import { CornersOut, FolderOpen, Minus, Plus } from '@phosphor-icons/react';
+import { CornersOut, FolderOpen, Minus, Plus, Shapes } from '@phosphor-icons/react';
 import { pickFile } from '../actions';
 import { EXAMPLES } from '../examples';
 import { IconButton } from '../ui/IconButton';
@@ -11,10 +11,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type PointerEvent,
   type WheelEvent,
 } from 'react';
-import { flattenOutline } from '@flowforge/layout';
+import { isSymbol } from '@flowforge/core';
+import { flattenOutline, type Point } from '@flowforge/layout';
 import { connectorPath, themes, type Tone } from '@flowforge/renderer';
 import { planFlow, type PlaybackState } from '@flowforge/simulator';
 import { FlowBar } from '../flow/FlowBar';
@@ -24,7 +26,9 @@ import { sanitizeSvg } from '../sanitize';
 import { useEditor } from '../store';
 import { Glyph } from '../ui/Glyph';
 import { showTrace, TONE_NAMES, tonesIn, traceNode, traceTone } from '../trace';
+import { DiagramTools, EdgeBar, edgeAt, hit } from './CanvasTools';
 import { Minimap } from './Minimap';
+import { DRAG_TYPE, getDragged, insert, removeSelection, setDragged } from '../editing';
 
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 4;
@@ -44,6 +48,7 @@ const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 export function Canvas() {
   const { source, svg, movingSvg, moving, look, model, layout, theme, selectedId, select, reveal } =
     useEditor();
+  const { selectEdge, startRename, showTab } = useEditor();
   const { flowFrom, setFlowFrom, playRequest, openSource } = useEditor();
   const safeSvg = useMemo(() => {
     const shown = moving ? movingSvg : svg;
@@ -61,6 +66,12 @@ export function Canvas() {
   const drag = useRef<{ x: number; y: number; moved: boolean; nodeId?: string } | undefined>(
     undefined,
   );
+
+  const lastClick = useRef<{ at: number; x: number; y: number; nodeId?: string }>({
+    at: -Infinity,
+    x: 0,
+    y: 0,
+  });
 
   const width = layout?.width;
   const height = layout?.height;
@@ -157,6 +168,31 @@ export function Canvas() {
     zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - box.left, e.clientY - box.top);
   };
 
+  const toDiagram = (clientX: number, clientY: number): Point => {
+    const box = viewport.current!.getBoundingClientRect();
+    return {
+      x: (clientX - box.left - view.x) / view.zoom,
+      y: (clientY - box.top - view.y) / view.zoom,
+    };
+  };
+  /** Where an item from the library is being held. */
+  const [dropAt, setDropAt] = useState<Point>();
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+    e.preventDefault();
+    setDropAt(undefined);
+    const item = getDragged();
+    setDragged(undefined);
+    if (!item) return;
+    const { nodeId, groupId } = layout ? hit(layout, toDiagram(e.clientX, e.clientY)) : {};
+    // Dropped on a node: it comes after that node.
+    void insert(
+      item,
+      { from: nodeId, groupId },
+      item.shape !== 'rectangle' || item.label === 'Step',
+    );
+  };
+
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     const nodeId = (e.target as Element).closest('[data-node-id]')?.getAttribute('data-node-id');
     drag.current = { x: e.clientX, y: e.clientY, moved: false, ...(nodeId && { nodeId }) };
@@ -180,11 +216,21 @@ export function Canvas() {
     d.y = e.clientY;
     setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
   };
-  const onPointerUp = () => {
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const press = drag.current;
     drag.current = undefined;
     // A click, not a pan: select the node that was pressed, or clear the selection.
-    if (press && !press.moved) select(press.nodeId);
+    if (!press || press.moved) return;
+    lastClick.current = {
+      at: e.timeStamp,
+      x: e.clientX,
+      y: e.clientY,
+      ...(press.nodeId && { nodeId: press.nodeId }),
+    };
+    const point = toDiagram(e.clientX, e.clientY);
+    const edge = !press.nodeId && layout ? edgeAt(layout, point, 9 / view.zoom) : undefined;
+    if (edge) selectEdge(edge);
+    else select(press.nodeId);
   };
 
   const fromId = model?.nodes.some((n) => n.id === flowFrom) ? flowFrom : undefined;
@@ -243,11 +289,43 @@ export function Canvas() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) select(undefined);
+      if (e.defaultPrevented) return;
+      if (e.key === 'Escape') select(undefined);
+      // Only from the canvas: a focused button or field has its own use for these keys.
+      const free = e.target === document.body || viewport.current?.contains(e.target as Node);
+      if (free && (e.key === 'Delete' || e.key === 'Backspace')) void removeSelection();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [select]);
+
+  // Double-click names a node. Selecting it slides the diagram and opens the inspector, so the
+  // second click may land on either; it is caught first, and means the node that was clicked.
+  useEffect(() => {
+    let second = false;
+    const onPress = (e: MouseEvent) => {
+      const first = lastClick.current;
+      if (e.type === 'pointerdown') {
+        second =
+          first.nodeId !== undefined &&
+          e.timeStamp - first.at < 450 &&
+          Math.hypot(e.clientX - first.x, e.clientY - first.y) < 6;
+      }
+      if (!second) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type !== 'click') return;
+      second = false;
+      lastClick.current = { at: -Infinity, x: 0, y: 0 };
+      const node = useEditor.getState().model?.nodes.find((n) => n.id === first.nodeId);
+      if (node && !isSymbol(node.shape)) startRename(node.id);
+    };
+    const events = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'] as const;
+    for (const name of events) window.addEventListener(name, onPress, true);
+    return () => {
+      for (const name of events) window.removeEventListener(name, onPress, true);
+    };
+  }, [startRename]);
 
   // Point at a node to see what it touches, or at a kind to see where it is used. Playback has
   // its own highlighting, so tracing waits until that is reset.
@@ -273,11 +351,21 @@ export function Canvas() {
   const selected = selectedId ? layout?.nodes[selectedId] : undefined;
 
   return (
-    <div className="relative h-full overflow-hidden">
+    <div
+      className="relative h-full overflow-hidden"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setDropAt(toDiagram(e.clientX, e.clientY));
+      }}
+      onDragLeave={() => setDropAt(undefined)}
+      onDrop={onDrop}
+    >
       <div
         ref={viewport}
         role="img"
-        aria-label="Diagram canvas. Drag to pan, scroll to zoom, click a node to inspect it."
+        aria-label="Diagram canvas. Drag to pan, scroll to zoom, click a node to edit it."
         className="h-full w-full canvas-dots cursor-grab touch-none select-none active:cursor-grabbing"
         style={{
           backgroundPosition: `${view.x}px ${view.y}px`,
@@ -315,6 +403,14 @@ export function Canvas() {
                 }}
               />
             )}
+            {layout && idle && (
+              <DiagramTools
+                layout={layout}
+                zoom={view.zoom}
+                dropAt={dropAt}
+                toDiagram={toDiagram}
+              />
+            )}
           </div>
         )}
       </div>
@@ -323,14 +419,22 @@ export function Canvas() {
         <div className="absolute inset-0 grid place-items-center overflow-auto p-8">
           <div className="max-w-md">
             <h2 className="text-balance font-serif text-[34px] font-medium leading-[1.1] tracking-[-0.025em]">
-              Start with a few words of Mermaid
+              Drag in a shape, or type a few words
             </h2>
             <p className="mt-4 text-pretty text-[15px] text-muted">
-              Type <code className="font-mono text-[13px] text-ink">flowchart LR</code> in the
-              source panel, drop a file anywhere on this page, or begin from an example.
+              Pick shapes and logos from Insert, type{' '}
+              <code className="font-mono text-[13px] text-ink">flowchart LR</code> under Source, or
+              drop a file anywhere on this page.
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
-              <button type="button" className="button button-primary" onClick={pickFile}>
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => showTab('insert')}
+              >
+                <Shapes aria-hidden weight="duotone" className="size-4" /> Insert shapes
+              </button>
+              <button type="button" className="button" onClick={pickFile}>
                 <FolderOpen aria-hidden weight="duotone" className="size-4" /> Open a file
               </button>
               {EXAMPLES.map((x) => (
@@ -376,6 +480,7 @@ export function Canvas() {
       )}
 
       <Inspector />
+      {layout && idle && <EdgeBar />}
       {model && svg && (
         <FlowBar
           model={model}

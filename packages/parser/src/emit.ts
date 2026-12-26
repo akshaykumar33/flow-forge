@@ -4,6 +4,7 @@ import type {
   GraphEdge,
   GraphGroup,
   GraphModel,
+  GraphNode,
   NodeShape,
 } from '@flowforge/core';
 import { SHAPE_NAMES } from './shape-names.js';
@@ -21,6 +22,7 @@ export type EmitResult =
   | { ok: false; diagnostics: Diagnostic[] };
 
 /** Ids Mermaid reads as plain node ids. Keywords are excluded because they open or end blocks. */
+export const isSafeId = (id: string) => SAFE_ID.test(id) && !RESERVED_IDS.has(id.toLowerCase());
 const SAFE_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
 const RESERVED_IDS = new Set([
   'end',
@@ -66,7 +68,7 @@ const HEAD_END: Record<ArrowHead, string> = { none: '', arrow: '>', circle: 'o',
 export function toMermaid(model: GraphModel): EmitResult {
   const invalid = [...model.nodes, ...model.groups, ...model.edges]
     .map((element) => element.id)
-    .filter((id) => !SAFE_ID.test(id) || RESERVED_IDS.has(id.toLowerCase()));
+    .filter((id) => !isSafeId(id));
   if (invalid.length > 0) {
     return {
       ok: false,
@@ -94,14 +96,7 @@ export function toMermaid(model: GraphModel): EmitResult {
         ),
       );
     }
-    const brackets = SHAPE_BRACKETS[shape];
-    const label = `"${escapeLabel(node.label)}"`;
-    lines.push(
-      brackets
-        ? `  ${node.id}${brackets[0]}${label}${brackets[1]}`
-        : // This syntax is YAML, where a backslash starts an escape.
-          `  ${node.id}@{ shape: ${SHAPE_NAMES[shape][0]}, label: ${label.replaceAll('\\', '#92;')} }`,
-    );
+    lines.push(`  ${declaration({ ...node, shape })}`);
     if (node.inferences.length > 0) {
       const keys = node.inferences.map((i) => i.key).join(', ');
       losses.push(
@@ -138,12 +133,26 @@ export function toMermaid(model: GraphModel): EmitResult {
     // Mermaid derives `L_<source>_<target>_<n>`; write the id only when it differs.
     const autoId = `L_${edge.source}_${edge.target}_${index}`;
     const idPrefix = edge.id === autoId ? '' : `${edge.id}@`;
-    const label = edge.label === '' ? '' : `|"${escapeLabel(edge.label)}"|`;
-    lines.push(`  ${edge.source} ${idPrefix}${arrow(edge, losses)}${label} ${edge.target}`);
+    lines.push(`  ${edge.source} ${idPrefix}${arrowText(edge, losses)} ${edge.target}`);
   }
 
   return { ok: true, source: lines.join('\n') + '\n', losses };
 }
+
+/** A node written out in full: `id["Label"]`. */
+export function declaration({ id, label, shape }: Pick<GraphNode, 'id' | 'label' | 'shape'>) {
+  const known = shape === 'unknown' ? 'rectangle' : shape;
+  const brackets = SHAPE_BRACKETS[known];
+  const quoted = `"${escapeLabel(label)}"`;
+  return brackets
+    ? `${id}${brackets[0]}${quoted}${brackets[1]}`
+    : // This syntax is YAML, where a backslash starts an escape.
+      `${id}@{ shape: ${SHAPE_NAMES[known][0]}, label: ${quoted.replaceAll('\\', '#92;')} }`;
+}
+
+/** An arrow with its label: `-->|"yes"|`. */
+export const arrowText = (edge: GraphEdge, losses: Diagnostic[] = []) =>
+  arrow(edge, losses) + (edge.label === '' ? '' : `|"${escapeLabel(edge.label)}"|`);
 
 function arrow(edge: GraphEdge, losses: Diagnostic[]): string {
   if (edge.stroke === 'invisible') {

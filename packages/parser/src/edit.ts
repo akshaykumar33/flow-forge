@@ -1,0 +1,401 @@
+import type { Diagnostic, GraphEdge, GraphModel, NodeShape } from '@flowforge/core';
+import { arrowText, declaration, isSafeId, toMermaid } from './emit.js';
+import type { ParseResult } from './parse.js';
+
+/** One change to a diagram, as made by hand on a canvas. */
+export type Edit =
+  | {
+      type: 'add-node';
+      id: string;
+      label: string;
+      shape: NodeShape;
+      groupId?: string;
+      /** Also draw an arrow from this node to the new one. */
+      from?: string;
+    }
+  | { type: 'connect'; source: string; target: string }
+  | { type: 'set-node'; id: string; label?: string; shape?: NodeShape }
+  | {
+      type: 'set-edge';
+      id: string;
+      label?: string;
+      stroke?: GraphEdge['stroke'];
+      arrowStart?: GraphEdge['arrowStart'];
+      arrowEnd?: GraphEdge['arrowEnd'];
+    }
+  | { type: 'move-node'; id: string; groupId?: string }
+  | { type: 'remove-node'; id: string }
+  | { type: 'remove-edge'; id: string };
+
+export type EditResult =
+  | {
+      ok: true;
+      source: string;
+      /** The text was written again from the model, so comments, styles and layout of the text went. */
+      rewritten: boolean;
+    }
+  | { ok: false; diagnostics: Diagnostic[] };
+
+/** Text attempts per edit before writing the whole diagram again. */
+const MAX_ATTEMPTS = 16;
+
+/**
+ * Makes one change in Mermaid text, touching as little of it as possible. Text is never trusted to
+ * mean what it seems to: every attempt is parsed, and only accepted when the result is exactly the
+ * old diagram with the change made. When no small edit works, the diagram is written again.
+ */
+export async function editSource(
+  source: string,
+  edit: Edit,
+  parse: (source: string) => Promise<ParseResult>,
+): Promise<EditResult> {
+  const text = /\S/.test(source) ? source.replace(/\n*$/, '\n') : 'flowchart LR\n';
+  const before = await parse(text);
+  if (!before.ok) return before;
+  const wanted = applyEdit(before.model, edit);
+  if (typeof wanted === 'string') return failure(wanted);
+  const target = fingerprint(wanted);
+  const works = async (attempt: string) => {
+    const result = await parse(attempt);
+    return result.ok && fingerprint(result.model) === target;
+  };
+
+  if (edit.type === 'remove-node') {
+    const small = await removeNode(text, before.model, edit.id, parse);
+    if (small !== undefined && (await works(small))) {
+      return { ok: true, source: small, rewritten: false };
+    }
+  } else {
+    for (const attempt of attempts(text, before.model, wanted, edit).slice(0, MAX_ATTEMPTS)) {
+      if (await works(attempt)) return { ok: true, source: attempt, rewritten: false };
+    }
+  }
+  const whole = toMermaid(wanted);
+  if (!whole.ok) return whole;
+  if (await works(whole.source)) return { ok: true, source: whole.source, rewritten: true };
+  return failure('Mermaid has no way to write this change.');
+}
+
+const failure = (message: string): EditResult => ({
+  ok: false,
+  diagnostics: [{ severity: 'error', code: 'edit-failed', message }],
+});
+
+/** The model with the change made, or why it cannot be. */
+function applyEdit(model: GraphModel, edit: Edit): GraphModel | string {
+  const nodeExists = (id: string) => model.nodes.some((n) => n.id === id);
+  const groupExists = (id: string) => model.groups.some((g) => g.id === id);
+  const connected = (source: string, target: string): GraphModel['edges'] => [
+    ...model.edges,
+    {
+      id: 'new',
+      source,
+      target,
+      label: '',
+      stroke: 'solid',
+      arrowStart: 'none',
+      arrowEnd: 'arrow',
+    },
+  ];
+  switch (edit.type) {
+    case 'add-node': {
+      const { id, label, shape, groupId, from } = edit;
+      if (!isSafeId(id)) return `"${id}" cannot be used as an id.`;
+      if (nodeExists(id) || groupExists(id)) return `"${id}" is already in the diagram.`;
+      if (groupId !== undefined && !groupExists(groupId)) return `There is no group "${groupId}".`;
+      if (from !== undefined && !nodeExists(from)) return `There is no node "${from}".`;
+      const node = { id, label, shape, inferences: [], ...(groupId !== undefined && { groupId }) };
+      return {
+        ...model,
+        nodes: [...model.nodes, node],
+        edges: from === undefined ? model.edges : connected(from, id),
+      };
+    }
+    case 'connect':
+      if (!nodeExists(edit.source) || !nodeExists(edit.target)) return 'Both ends must exist.';
+      return { ...model, edges: connected(edit.source, edit.target) };
+    case 'set-edge': {
+      const { type: _type, ...change } = edit;
+      if (!model.edges.some((e) => e.id === edit.id)) return `There is no connection "${edit.id}".`;
+      return {
+        ...model,
+        edges: model.edges.map((e) => (e.id === edit.id ? { ...e, ...change } : e)),
+      };
+    }
+    case 'remove-edge':
+      if (!model.edges.some((e) => e.id === edit.id)) return `There is no connection "${edit.id}".`;
+      return { ...model, edges: model.edges.filter((e) => e.id !== edit.id) };
+  }
+  if (!nodeExists(edit.id)) return `There is no node "${edit.id}".`;
+  switch (edit.type) {
+    case 'set-node': {
+      const { type: _type, ...change } = edit;
+      return {
+        ...model,
+        nodes: model.nodes.map((n) => (n.id === edit.id ? { ...n, ...change } : n)),
+      };
+    }
+    case 'move-node': {
+      const { groupId } = edit;
+      if (groupId !== undefined && !groupExists(groupId)) return `There is no group "${groupId}".`;
+      return withoutEmptyGroups({
+        ...model,
+        nodes: model.nodes.map((n) => {
+          if (n.id !== edit.id) return n;
+          const { groupId: _old, ...rest } = n;
+          return groupId === undefined ? rest : { ...rest, groupId };
+        }),
+      });
+    }
+    case 'remove-node':
+      return withoutEmptyGroups({
+        ...model,
+        nodes: model.nodes.filter((n) => n.id !== edit.id),
+        edges: model.edges.filter((e) => e.source !== edit.id && e.target !== edit.id),
+      });
+  }
+}
+
+/** Mermaid turns a group with nothing in it into a plain box, so it goes with its last node. */
+function withoutEmptyGroups(model: GraphModel): GraphModel {
+  const groups = model.groups.filter(
+    (g) =>
+      model.nodes.some((n) => n.groupId === g.id) || model.groups.some((c) => c.parentId === g.id),
+  );
+  if (groups.length === model.groups.length) return model;
+  const kept = new Set([...groups, ...model.nodes].map((x) => x.id));
+  return withoutEmptyGroups({
+    ...model,
+    groups,
+    edges: model.edges.filter((e) => kept.has(e.source) && kept.has(e.target)),
+  });
+}
+
+/** What a diagram says, without the order it says it in or the ids Mermaid makes up for edges. */
+function fingerprint({ direction, nodes, edges, groups }: GraphModel): string {
+  const sorted = (rows: unknown[][]) => rows.map((row) => JSON.stringify(row)).sort();
+  return JSON.stringify([
+    direction,
+    sorted(nodes.map((n) => [n.id, n.label, n.shape, n.groupId])),
+    sorted(edges.map((e) => [e.source, e.target, e.label, e.stroke, e.arrowStart, e.arrowEnd])),
+    sorted(groups.map((g) => [g.id, g.label, g.parentId, g.direction])),
+  ]);
+}
+
+interface Token {
+  id: string;
+  start: number;
+  /** After the id and, if it has one, its shape and label. */
+  end: number;
+  declared: boolean;
+}
+
+const CLOSERS: [string, string[]][] = [
+  ['@{', ['}']],
+  ['(((', [')))']],
+  ['((', ['))']],
+  ['([', ['])']],
+  ['(', [')']],
+  ['[[', [']]']],
+  ['[(', [')]']],
+  ['[/', ['/]', '\\]']],
+  ['[\\', ['\\]', '/]']],
+  ['[', [']']],
+  ['{{', ['}}']],
+  ['{', ['}']],
+  ['>', [']']],
+];
+
+/**
+ * The node ids in Mermaid text, and the same text with everything that is only wording (labels,
+ * strings, comments) blanked out. A rough reading: `editSource` checks everything built on it.
+ */
+function scan(text: string): { tokens: Token[]; bare: string } {
+  const tokens: Token[] = [];
+  let bare = '';
+  const blankTo = (end: number) => {
+    bare += text.slice(bare.length, end).replace(/[^\n]/g, ' ');
+  };
+  const after = (needle: string, from: number) => {
+    const at = text.indexOf(needle, from);
+    return at < 0 ? text.length : at + needle.length;
+  };
+  /** Where a bracket opened at `from` ends, ignoring brackets inside quotes. */
+  const closing = (closers: string[], from: number) => {
+    for (let i = from; i < text.length; i++) {
+      if (text[i] === '"') i = after('"', i + 1) - 1;
+      const closer = closers.find((c) => text.startsWith(c, i));
+      if (closer) return i + closer.length;
+    }
+    return text.length;
+  };
+  while (bare.length < text.length) {
+    const i = bare.length;
+    if (text.startsWith('%%', i)) blankTo(after('\n', i) - 1 || text.length);
+    else if (text[i] === '"') blankTo(after('"', i + 1));
+    else if (text[i] === '|') blankTo(after('|', i + 1));
+    else {
+      const id = /^[A-Za-z0-9_](?:[A-Za-z0-9_]|-(?=[A-Za-z0-9_]))*/.exec(
+        text.slice(i, i + 200),
+      )?.[0];
+      if (!id) {
+        bare += text[i];
+        continue;
+      }
+      bare += id;
+      const bracket = CLOSERS.find(([open]) => text.startsWith(open, i + id.length));
+      const end = bracket ? closing(bracket[1], i + id.length + bracket[0].length) : i + id.length;
+      blankTo(end);
+      tokens.push({ id, start: i, end, declared: bracket !== undefined });
+    }
+  }
+  return { tokens, bare };
+}
+
+const ARROW = /(?:[\w-]+@)?(?:<|\b[ox](?=[-=]))?(?:--+|==+|-\.+-|~~~+)(?:>|[ox](?![\w]))?/g;
+
+const splice = (text: string, start: number, end: number, insert: string) =>
+  text.slice(0, start) + insert + text.slice(end);
+
+const lineStart = (text: string, at: number) => text.lastIndexOf('\n', at - 1) + 1;
+const indentAt = (text: string, at: number) => /^[ \t]*/.exec(text.slice(lineStart(text, at)))![0];
+
+/** Small edits that may do it, likeliest first. */
+function attempts(text: string, before: GraphModel, wanted: GraphModel, edit: Edit): string[] {
+  const append = (statement: string) => `${text}  ${statement}\n`;
+  switch (edit.type) {
+    case 'add-node': {
+      const node = declaration(edit);
+      const arrow = edit.from === undefined ? '' : `  ${edit.from} --> ${edit.id}\n`;
+      if (edit.groupId === undefined) {
+        return edit.from === undefined ? [append(node)] : [append(`${edit.from} --> ${node}`)];
+      }
+      return intoGroup(text, edit.groupId, node).map((t) => t + arrow);
+    }
+    case 'connect':
+      return [append(`${edit.source} --> ${edit.target}`)];
+    case 'move-node':
+      return edit.groupId === undefined ? [] : intoGroup(text, edit.groupId, edit.id);
+    case 'set-node': {
+      const node = declaration(wanted.nodes.find((n) => n.id === edit.id)!);
+      const { tokens } = scan(text);
+      const own = tokens.filter((t) => t.id === edit.id);
+      return [
+        // Mermaid uses the last declaration, so try that one first.
+        ...own
+          .filter((t) => t.declared)
+          .reverse()
+          .map((t) => splice(text, t.start, t.end, node)),
+        ...own.slice(0, 1).map((t) => splice(text, t.start, t.end, node)),
+        append(node),
+      ];
+    }
+    case 'set-edge': {
+      const edge = wanted.edges.find((e) => e.id === edit.id)!;
+      return arrowsNear(text, before, edit.id).map(({ start, end, name }) =>
+        splice(text, start, end, name + arrowText(edge)),
+      );
+    }
+    case 'remove-edge':
+      return arrowsNear(text, before, edit.id).flatMap(({ start, end }) => [
+        cut(text, start, end, [true, true]),
+        cut(text, start, end, [true, false]),
+        cut(text, start, end, [false, true]),
+        cut(text, start, end, [false, false]),
+      ]);
+    case 'remove-node':
+      return [];
+  }
+}
+
+/** Arrows with their labels, the one most likely to be this edge first. */
+function arrowsNear(text: string, model: GraphModel, edgeId: string) {
+  const { bare } = scan(text);
+  const index = model.edges.findIndex((e) => e.id === edgeId);
+  return [...bare.matchAll(ARROW)]
+    .map((match, i) => {
+      const start = match.index;
+      const plain = start + match[0].length;
+      const label = /^[ \t]*\|[^|]*\|/.exec(text.slice(plain))?.[0] ?? '';
+      const name = /^[\w-]+@/.exec(match[0])?.[0] ?? '';
+      return { start, end: plain + label.length, name, distance: Math.abs(i - index) };
+    })
+    .sort((a, b) => a.distance - b.distance);
+}
+
+/**
+ * Takes an arrow out of its line and keeps what stood on either side. `tidy` drops a side
+ * that is only an id used elsewhere; that can move a node to another group, so it may be wrong.
+ */
+function cut(text: string, start: number, end: number, tidy: [boolean, boolean]): string {
+  const from = lineStart(text, start);
+  const newline = text.indexOf('\n', end);
+  const to = newline < 0 ? text.length : newline;
+  const rest = text.slice(0, from) + text.slice(to);
+  const elsewhere = new Set(scan(rest).tokens.map((t) => t.id));
+  const indent = indentAt(text, start);
+  const sides = [text.slice(from, start), text.slice(end, to)]
+    .map((side) => side.trim().replace(/;$/, ''))
+    .filter((side, i) => side !== '' && !(tidy[i] && elsewhere.has(side)))
+    .map((side) => indent + side);
+  return sides.length > 0
+    ? text.slice(0, from) + sides.join('\n') + text.slice(to)
+    : text.slice(0, from) + text.slice(to + 1);
+}
+
+/** Writes a line at the end of a group. */
+function intoGroup(text: string, groupId: string, statement: string): string[] {
+  const { bare } = scan(text);
+  const lines = bare.split('\n');
+  let offset = 0;
+  let depth = 0;
+  let inside = false;
+  for (const line of lines) {
+    const opened = /^\s*subgraph\s+(\S+)/.exec(line);
+    if (opened) {
+      if (inside) depth++;
+      else inside = opened[1] === groupId;
+    } else if (inside && /^\s*end\s*;?\s*$/.test(line)) {
+      if (depth === 0) {
+        return [splice(text, offset, offset, `${indentAt(text, offset)}  ${statement}\n`)];
+      }
+      depth--;
+    }
+    offset += line.length + 1;
+  }
+  return [];
+}
+
+/** Takes out the node's connections one at a time, then the lines that only spoke about it. */
+async function removeNode(
+  source: string,
+  model: GraphModel,
+  id: string,
+  parse: (source: string) => Promise<ParseResult>,
+): Promise<string | undefined> {
+  let text = source;
+  const touching = model.edges.filter((e) => e.source === id || e.target === id).length;
+  if (touching > 3 * MAX_ATTEMPTS) return undefined;
+  for (let i = 0; i < touching; i++) {
+    const now = await parse(text);
+    if (!now.ok) return undefined;
+    const edge = now.model.edges.find((e) => e.source === id || e.target === id);
+    if (!edge) break;
+    const next = await editSource(text, { type: 'remove-edge', id: edge.id }, parse);
+    if (!next.ok || next.rewritten) return undefined;
+    text = next.source;
+  }
+  const { tokens, bare } = scan(text);
+  const about = new RegExp(`^\\s*(?:(?:style|click|class)\\s+)?${id}(?=\\s|;|:::|$)`);
+  const alone = new RegExp(`^\\s*${id}(?::::\\w+)?\\s*;?\\s*$`);
+  for (const token of tokens.filter((t) => t.id === id).reverse()) {
+    const from = lineStart(text, token.start);
+    const newline = text.indexOf('\n', token.end);
+    const to = newline < 0 ? text.length : newline;
+    const line = bare.slice(from, to).replace(/\n/g, ' ');
+    if (alone.test(line) || (about.test(line) && /^\s*(?:style|click|class)\s/.test(line))) {
+      text = text.slice(0, from) + text.slice(to + 1);
+    }
+  }
+  return text;
+}

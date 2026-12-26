@@ -139,7 +139,7 @@ test('sidebar tabs move with the arrow keys', async ({ page }) => {
 test('an empty document offers ways to begin, and has nothing to export', async ({ page }) => {
   await command(page, 'New diagram');
   await expect(
-    page.getByRole('heading', { name: 'Start with a few words of Mermaid' }),
+    page.getByRole('heading', { name: 'Drag in a shape, or type a few words' }),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export' })).toBeDisabled();
   await expect(page.getByRole('region', { name: 'Problems' })).toBeEmpty();

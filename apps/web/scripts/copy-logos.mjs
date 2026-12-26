@@ -4,11 +4,12 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { collectLogos } from './logos.mjs';
 
 const out = new URL('../public/vendor/logos/', import.meta.url);
-const { index, files } = await collectLogos();
+const { index, files, catalog } = await collectLogos();
 rmSync(out, { recursive: true, force: true });
 for (const set of Object.keys(index)) mkdirSync(new URL(`${set}/`, out), { recursive: true });
 for (const [file, svg] of files) writeFileSync(new URL(file, out), svg);
 writeFileSync(new URL('index.json', out), JSON.stringify(index));
+writeFileSync(new URL('catalog.json', out), JSON.stringify(catalog));
 writeFileSync(
   new URL('NOTICE.txt', out),
   `These icons and logos identify the products they name. They are trademarks of their owners, who

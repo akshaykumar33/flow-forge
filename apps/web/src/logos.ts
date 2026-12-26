@@ -29,7 +29,7 @@ const PROVIDERS = Object.keys(PROVIDER_WORDS) as ProviderId[];
 
 /** The longest run of words with a logo; of equally long ones, the last. */
 function longest(words: readonly string[], find: (phrase: string) => string | undefined) {
-  for (let size = Math.min(words.length, 6); size > 0; size--) {
+  for (let size = Math.min(words.length, 12); size > 0; size--) {
     for (let start = words.length - size; start >= 0; start--) {
       const file = find(words.slice(start, start + size).join(' '));
       if (file) return file;
@@ -94,6 +94,27 @@ export function logoBadge(svg: string, file: string, dark: boolean, onColour = f
   if (!onColour && (!dark || !file.startsWith('brands/'))) return svg;
   const placed = svg.replace('<svg ', '<svg x="5" y="5" width="22" height="22" ');
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#ffffff"/>${placed}</svg>`;
+}
+
+/** One entry of the shape library, written by scripts/copy-logos.mjs. */
+export interface CatalogEntry {
+  set: ProviderId | 'brands';
+  name: string;
+  /** A node with this label shows this logo. */
+  label: string;
+  file: string;
+}
+
+let catalog: Promise<CatalogEntry[]> | undefined;
+
+/** Every logo there is, loaded when first asked for. */
+export function loadCatalog(): Promise<CatalogEntry[]> {
+  catalog ??= fetch(logoUrl('catalog.json')).then((response) => {
+    if (!response.ok) throw new Error(`The logo list did not load (${response.status}).`);
+    return response.json() as Promise<CatalogEntry[]>;
+  });
+  catalog.catch(() => (catalog = undefined));
+  return catalog;
 }
 
 export const logoUrl = (file: string) => new URL(`vendor/logos/${file}`, document.baseURI).href;
