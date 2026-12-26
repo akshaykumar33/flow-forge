@@ -27,6 +27,10 @@ All notable changes to FlowForge are recorded here. The format follows
 - `NodeShape` in `@flowforge/core` has new values. Code that switches over every shape needs to
   handle them, and JSON models that use them cannot be read by 0.3.0 or older.
 
+### Fixed
+
+- Dropdowns in the naming panel follow the theme instead of using the browser's own list.
+
 ## [0.3.0] - 2026-12-25
 
 Third preview: a web editor that plays your diagrams. No breaking changes to the CLI or packages.
