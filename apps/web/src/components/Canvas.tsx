@@ -11,6 +11,7 @@ import {
   Shapes,
 } from '@phosphor-icons/react';
 import { pickFile } from '../actions';
+import { CHARTS } from '../charts';
 import { EXAMPLES } from '../examples';
 import { IconButton } from '../ui/IconButton';
 import { Inspector } from './Inspector';
@@ -117,7 +118,7 @@ export function Canvas() {
     useEditor();
   const { selectEdge, selectedEdgeId, selectMany, selectedIds, startRename, showTab, documentKey } =
     useEditor();
-  const { flowFrom, setFlowFrom, playRequest, openSource } = useEditor();
+  const { chart, flowFrom, setFlowFrom, playRequest, openSource } = useEditor();
   const safeSvg = useMemo(() => {
     const shown = moving ? movingSvg : svg;
     return shown ? sanitizeSvg(shown) : '';
@@ -142,7 +143,7 @@ export function Canvas() {
   const [spacing, setSpacing] = useState(false);
   // On a touch screen dragging moves the view, as everywhere else there, until someone asks.
   const touch = useMedia('(pointer: coarse)');
-  const tool = chosen ?? (touch ? 'hand' : 'select');
+  const tool = chosen ?? (touch || chart !== undefined ? 'hand' : 'select');
   const [menuAt, setMenuAt] = useState<Point>();
 
   const lastClick = useRef<{ at: number; x: number; y: number; nodeId?: string }>({
@@ -345,7 +346,7 @@ export function Canvas() {
           ? selectedIds
           : [nodeId];
     const finger = e.pointerType === 'touch';
-    const selecting = (chosen ?? (finger ? 'hand' : 'select')) === 'select';
+    const selecting = (chosen ?? (finger || chart !== undefined ? 'hand' : 'select')) === 'select';
     // A finger pans, unless what it touches is already selected: nodes fill a small screen.
     const holds = selecting || (finger && ids.some((id) => selectedIds.includes(id)));
     const adding = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -765,7 +766,7 @@ export function Canvas() {
               <div
                 ref={diagram}
                 // The page shows through: the diagram's own background is for exported files.
-                className="[&>svg]:overflow-visible [&>svg>rect]:hidden"
+                className={`[&>svg]:overflow-visible ${chart === undefined ? '[&>svg>rect]:hidden' : '[&>svg>.ff-page]:hidden'}`}
                 // Renderer output, escaped by construction and sanitised again (src/sanitize.ts).
                 dangerouslySetInnerHTML={html}
               />
@@ -819,7 +820,7 @@ export function Canvas() {
               <button type="button" className="button" onClick={pickFile}>
                 <FolderOpen aria-hidden weight="duotone" className="size-4" /> Open a file
               </button>
-              {EXAMPLES.map((x) => (
+              {[...EXAMPLES, ...CHARTS].map((x) => (
                 <button
                   key={x.id}
                   type="button"
@@ -864,7 +865,7 @@ export function Canvas() {
       <Inspector />
       {layout && idle && <EdgeBar />}
       {layout && idle && <SelectionBar />}
-      {model && svg && (
+      {model && svg && chart === undefined && (
         <FlowBar
           model={model}
           plan={plan}

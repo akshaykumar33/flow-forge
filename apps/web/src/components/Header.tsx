@@ -9,7 +9,7 @@ import {
   SidebarSimple,
 } from '@phosphor-icons/react';
 import { DropdownMenu } from 'radix-ui';
-import { EXPORTS, exportDiagram } from '../actions';
+import { exportDiagram, exportsFor } from '../actions';
 import { useEditor } from '../store';
 import { IconButton } from '../ui/IconButton';
 import type { SaveStatus } from '../useWorkspace';
@@ -22,7 +22,7 @@ const SAVE_TEXT: Record<SaveStatus, string> = {
 };
 
 export function Header({ saveStatus }: { saveStatus: SaveStatus }) {
-  const { title, setTitle, model, svg, past, future, undo, redo } = useEditor();
+  const { title, setTitle, chart, model, svg, past, future, undo, redo } = useEditor();
   const { sidebarOpen, setSidebarOpen, setCommandOpen } = useEditor();
 
   return (
@@ -80,7 +80,7 @@ export function Header({ saveStatus }: { saveStatus: SaveStatus }) {
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={8} className="floating popover w-72">
-            {EXPORTS.map(({ format, name, hint, Icon }) => (
+            {exportsFor(chart).map(({ format, name, hint, Icon }) => (
               <DropdownMenu.Item
                 key={format}
                 onSelect={() => void exportDiagram(format)}

@@ -4,7 +4,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'FlowForge',
-  description: 'Turn Mermaid flowcharts into polished architecture diagrams, in your browser.',
+  description: 'Turn Mermaid text into polished diagrams and charts, in your browser.',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
