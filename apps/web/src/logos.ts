@@ -1,6 +1,7 @@
 import type { GraphModel } from '@flowforge/core';
 import { serviceById, type ProviderId } from '@flowforge/providers';
 import { glyphForLabel } from '@flowforge/renderer';
+import { toast } from 'sonner';
 
 /** Written by scripts/copy-logos.mjs: names to files under vendor/logos/. */
 export interface LogoIndex extends Record<ProviderId, Record<string, string>> {
@@ -170,6 +171,10 @@ export class LogoLibrary {
       const response = await fetch(logoUrl(file));
       return response.ok ? await response.text() : undefined;
     } catch {
+      // Nothing answered. Said once, however many pictures are missing.
+      toast.error('Icons cannot load, because FlowForge is not reachable. Your diagram is safe.', {
+        id: 'icons-offline',
+      });
       return undefined;
     }
   }

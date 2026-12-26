@@ -1,6 +1,15 @@
 'use client';
 
-import { CornersOut, FolderOpen, MagicWand, Minus, Plus, Shapes } from '@phosphor-icons/react';
+import {
+  CornersOut,
+  Cursor,
+  FolderOpen,
+  Hand,
+  MagicWand,
+  Minus,
+  Plus,
+  Shapes,
+} from '@phosphor-icons/react';
 import { pickFile } from '../actions';
 import { EXAMPLES } from '../examples';
 import { IconButton } from '../ui/IconButton';
@@ -23,14 +32,14 @@ import { connectorPath, themes, type Tone } from '@flowforge/renderer';
 import { planFlow, type PlaybackState } from '@flowforge/simulator';
 import { FlowBar } from '../flow/FlowBar';
 import { FlowOverlay } from '../flow/overlay';
-import { usePlayback, useReducedMotion } from '../flow/usePlayback';
+import { useMedia, usePlayback, useReducedMotion } from '../flow/usePlayback';
 import { sanitizeSvg } from '../sanitize';
 import { useEditor } from '../store';
 import { Glyph } from '../ui/Glyph';
 import { showTrace, TONE_NAMES, tonesIn, traceNode, traceTone } from '../trace';
 import { copyText, duplicate, moveNodes, paste, tidyUp } from '../arrange';
-import { edgeAt, hit, titleAt } from '../hit';
-import { groupsWithin, membersOf, snap } from '../placing';
+import { edgeAt, hit, titleAt, within } from '../hit';
+import { around, groupsWithin, membersOf, middleOf, snap } from '../placing';
 import { CanvasMenu } from './CanvasMenu';
 import { DiagramTools, EdgeBar, DROP_REACH, type Moving } from './CanvasTools';
 import { SelectionBar } from './SelectionBar';
@@ -75,7 +84,26 @@ interface Press {
   ids: readonly string[];
   /** Pressing with one of these keys adds to the selection, or takes away from it. */
   adding: boolean;
+  /** Pressed with the right button: a menu, unless it moves. */
+  right: boolean;
+  target: EventTarget;
+  /** The menu was asked for while the button is still down, as Linux and macOS do. */
+  menu?: boolean;
   nodeId?: string;
+}
+
+/** What dragging on the empty canvas does: select an area, or move the view. */
+type Tool = 'select' | 'hand';
+
+/** What a frame around some nodes leaves selected. */
+function framed(
+  before: readonly string[],
+  inside: readonly string[],
+  keys: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean },
+): string[] {
+  if (keys.shiftKey && keys.altKey) return before.filter((id) => !inside.includes(id));
+  const adding = keys.shiftKey || keys.ctrlKey || keys.metaKey;
+  return adding ? [...new Set([...before, ...inside])] : [...inside];
 }
 
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
@@ -87,7 +115,8 @@ const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 export function Canvas() {
   const { source, svg, movingSvg, moving, look, model, layout, theme, selectedId, select, reveal } =
     useEditor();
-  const { selectEdge, selectMany, selectedIds, startRename, showTab, documentKey } = useEditor();
+  const { selectEdge, selectedEdgeId, selectMany, selectedIds, startRename, showTab, documentKey } =
+    useEditor();
   const { flowFrom, setFlowFrom, playRequest, openSource } = useEditor();
   const safeSvg = useMemo(() => {
     const shown = moving ? movingSvg : svg;
@@ -106,8 +135,14 @@ export function Canvas() {
   const [moved, setMoving] = useState<Moving>();
   // What was dropped stays where it is on screen until the new drawing takes over.
   const carried = moved?.layout === layout ? moved : undefined;
-  /** Corners of the frame being drawn around nodes to select, in the drawing. */
-  const [frame, setFrame] = useState<[Point, Point]>();
+  /** The frame being drawn around nodes, in the drawing, and what it would leave selected. */
+  const [frame, setFrame] = useState<{ from: Point; to: Point; picked: readonly string[] }>();
+  const [chosen, setChosen] = useState<Tool>();
+  /** The space bar turns the pointer into a hand for as long as it is held. */
+  const [spacing, setSpacing] = useState(false);
+  // On a touch screen dragging moves the view, as everywhere else there, until someone asks.
+  const touch = useMedia('(pointer: coarse)');
+  const tool = chosen ?? (touch ? 'hand' : 'select');
   const [menuAt, setMenuAt] = useState<Point>();
 
   const lastClick = useRef<{ at: number; x: number; y: number; nodeId?: string }>({
@@ -146,6 +181,10 @@ export function Canvas() {
   // Re-fit when the diagram's size or the canvas changes, never while the user has their own view. Not on every edit, because most edits keep the same layout size.
   const shown = useRef('');
   const keepsPlace = useRef(false);
+  /** The selection that was last brought into view. Forgotten when the view is fitted again. */
+  const settledOn = useRef<{ selectedId?: string | undefined; reveal?: object | undefined }>(
+    undefined,
+  );
   const last = useRef<{ layout: typeof layout; documentKey: object } | undefined>(undefined);
   useLayoutEffect(() => {
     const before = last.current;
@@ -173,6 +212,7 @@ export function Canvas() {
     if (!changed && !fitted.current) return;
     setGlide(!changed);
     fit(true);
+    if (changed) settledOn.current = undefined;
   }, [fit, width, height, box]);
 
   useEffect(() => {
@@ -197,8 +237,13 @@ export function Canvas() {
   // Keep the selected node clear of the edges and of the inspector card, moving as little as
   // possible; a canvas that jumps on every click is disorienting.
   useEffect(() => {
-    const node = selectedId && useEditor.getState().layout?.nodes[selectedId];
+    const seen = settledOn.current;
+    if (seen && seen.selectedId === selectedId && seen.reveal === reveal) return;
+    const node = selectedId && layout?.nodes[selectedId];
     const box = viewport.current?.getBoundingClientRect();
+    // A node that was just added is not in the drawing yet. Its turn comes with the next one.
+    if (selectedId && !node) return;
+    settledOn.current = { selectedId, reveal };
     if (!node || !box) return;
     if (dropped.current) {
       // It was just put there by hand, in full view.
@@ -216,7 +261,24 @@ export function Canvas() {
       const dy = near(v.y + node.y * v.zoom, node.height * v.zoom, 16, bottom);
       return dx === 0 && dy === 0 ? v : { ...v, x: v.x + dx, y: v.y + dy };
     });
-  }, [selectedId, reveal]);
+  }, [selectedId, reveal, layout]);
+
+  // Copies of several nodes may land where nobody is looking.
+  useEffect(() => {
+    const { layout } = useEditor.getState();
+    const box = viewport.current?.getBoundingClientRect();
+    const nodes = selectedIds.flatMap((id) => layout?.nodes[id] ?? []);
+    if (!box || nodes.length < 2) return;
+    const middle = middleOf(around(nodes));
+    setView((v) => {
+      const seen = nodes.some((n) => {
+        const [x, y] = [v.x + (n.x + n.width / 2) * v.zoom, v.y + (n.y + n.height / 2) * v.zoom];
+        return x > 0 && x < box.width && y > 0 && y < box.height - MARGIN.bottom;
+      });
+      if (seen) return v;
+      return { ...v, x: box.width / 2 - middle.x * v.zoom, y: box.height / 2 - middle.y * v.zoom };
+    });
+  }, [selectedIds]);
 
   const zoomBy = (factor: number, cx?: number, cy?: number) => {
     const box = viewport.current?.getBoundingClientRect();
@@ -264,10 +326,13 @@ export function Canvas() {
     });
   };
 
+  /** Set when the right button moved the view, so that letting go opens no menu. */
+  const rightPanned = useRef(false);
   const nodeUnder = (target: EventTarget) =>
     (target as Element).closest('[data-node-id]')?.getAttribute('data-node-id') ?? undefined;
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button > 1) return;
+    if (e.button > 2) return;
+    rightPanned.current = false;
     const at = toDiagram(e.clientX, e.clientY);
     const nodeId = nodeUnder(e.target);
     const group = !nodeId && model && layout ? titleAt(layout, at) : undefined;
@@ -279,10 +344,12 @@ export function Canvas() {
         : selectedIds.includes(nodeId)
           ? selectedIds
           : [nodeId];
+    const finger = e.pointerType === 'touch';
+    const selecting = (chosen ?? (finger ? 'hand' : 'select')) === 'select';
     // A finger pans, unless what it touches is already selected: nodes fill a small screen.
-    const holds = e.pointerType !== 'touch' || ids.some((id) => selectedIds.includes(id));
+    const holds = selecting || (finger && ids.some((id) => selectedIds.includes(id)));
     const adding = e.shiftKey || e.ctrlKey || e.metaKey;
-    const editing = idle && e.button === 0;
+    const editing = idle && e.button === 0 && !spacing;
     drag.current = {
       x: e.clientX,
       y: e.clientY,
@@ -291,11 +358,13 @@ export function Canvas() {
       does:
         editing && ids.length > 0 && holds
           ? 'move'
-          : editing && adding && nodeId === undefined
+          : editing && (selecting || adding) && nodeId === undefined
             ? 'select'
             : 'pan',
       ids,
       adding,
+      right: e.button === 2,
+      target: e.target,
       ...(nodeId !== undefined && { nodeId }),
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -312,9 +381,15 @@ export function Canvas() {
     const dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
     d.moved = true;
+    rightPanned.current = d.right;
     setGlide(false);
     const at = toDiagram(e.clientX, e.clientY);
-    if (d.does === 'select') return setFrame([d.start, at]);
+    if (d.does === 'select') {
+      if (!layout) return;
+      setHovered(undefined);
+      const picked = framed(selectedIds, within(layout, d.start, at), e);
+      return setFrame({ from: d.start, to: at, picked });
+    }
     if (d.does === 'move') {
       if (!layout) return;
       setHovered(undefined);
@@ -348,19 +423,25 @@ export function Canvas() {
     if (!press) return;
     if (press.moved) {
       if (press.does === 'select') {
-        const [a, b] = [press.start, toDiagram(e.clientX, e.clientY)];
         setFrame(undefined);
-        const inside = Object.entries(layout?.nodes ?? {})
-          .filter(
-            ([, n]) =>
-              n.x < Math.max(a.x, b.x) &&
-              n.x + n.width > Math.min(a.x, b.x) &&
-              n.y < Math.max(a.y, b.y) &&
-              n.y + n.height > Math.min(a.y, b.y),
-          )
-          .map(([id]) => id);
-        selectMany([...new Set([...selectedIds, ...inside])]);
+        if (!layout) return;
+        const inside = within(layout, press.start, toDiagram(e.clientX, e.clientY));
+        selectMany(framed(selectedIds, inside, e));
       } else if (press.does === 'move' && carried) void settle(carried, e.altKey);
+      return;
+    }
+    if (press.right) {
+      if (!press.menu) return;
+      const { clientX, clientY } = e;
+      press.target.dispatchEvent(
+        new window.MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX,
+          clientY,
+        }),
+      );
       return;
     }
     // A click: select what was pressed, or clear the selection.
@@ -493,13 +574,17 @@ export function Canvas() {
       }
       if (isBusy(e.target) || !model || !layout) return;
       const ids = selectedIds;
+      // Buttons, tabs and lists use the space bar and the arrow keys themselves.
+      const free = e.target === document.body || viewport.current?.contains(e.target as Node);
+      const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
       const command = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
       if (e.key === 'Delete' || e.key === 'Backspace') void removeSelection();
       else if (command && e.key === 'a') selectMany(model.nodes.map((n) => n.id));
       else if (command && e.key === 'd') void duplicate(ids);
+      else if (plain && e.key === 'v') setChosen('select');
+      else if (plain && e.key === 'h') setChosen('hand');
+      else if (free && e.key === ' ') setSpacing(true);
       else {
-        // Tabs and lists use the arrow keys themselves.
-        const free = e.target === document.body || viewport.current?.contains(e.target as Node);
         const arrow = ARROWS[e.key];
         if (!arrow || !free || ids.length === 0 || !idle || command) return;
         const step = e.shiftKey ? 1 : NUDGE;
@@ -519,6 +604,11 @@ export function Canvas() {
       }
       e.preventDefault();
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === ' ') setSpacing(false);
+    };
+    // The key may be let go in another window.
+    const onBlur = () => setSpacing(false);
     const onCopy = (e: ClipboardEvent) => {
       // Text that someone selected on the page is what they want to copy.
       if (isBusy(e.target) || !(window.getSelection()?.isCollapsed ?? true)) return;
@@ -535,11 +625,15 @@ export function Canvas() {
       void paste(text);
     };
     window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     window.addEventListener('copy', onCopy);
     window.addEventListener('cut', onCopy);
     window.addEventListener('paste', onPaste);
     return () => {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
       window.removeEventListener('copy', onCopy);
       window.removeEventListener('cut', onCopy);
       window.removeEventListener('paste', onPaste);
@@ -548,6 +642,17 @@ export function Canvas() {
 
   /** The menu is about what was pressed, so that is selected first. */
   const onContextMenu = (e: MouseEvent<HTMLDivElement>) => {
+    // Until the button is let go, this may still turn into moving the view.
+    if (drag.current?.right) {
+      drag.current.menu = true;
+      e.preventDefault();
+      return;
+    }
+    if (rightPanned.current) {
+      rightPanned.current = false;
+      e.preventDefault();
+      return;
+    }
     const at = toDiagram(e.clientX, e.clientY);
     setMenuAt(at);
     const nodeId = nodeUnder(e.target);
@@ -610,6 +715,7 @@ export function Canvas() {
 
   const blank = source.trim() === '';
   const colours = themes[theme];
+  const panning = tool === 'hand' || spacing || !idle;
 
   return (
     <div
@@ -639,8 +745,8 @@ export function Canvas() {
             setFrame(undefined);
           }}
           role="img"
-          aria-label="Diagram canvas. Drag a node to move it, drag the background to pan, scroll to zoom, click a node to edit it."
-          className="h-full w-full canvas-dots cursor-grab touch-none select-none active:cursor-grabbing"
+          aria-label="Diagram canvas. Drag a node to move it, drag the background to select an area, hold space and drag to pan, scroll to zoom, click a node to edit it."
+          className={`h-full w-full canvas-dots touch-none select-none ${panning ? 'cursor-grab active:cursor-grabbing' : '[&_[data-node-id]]:cursor-move'}`}
           style={{
             backgroundPosition: `${view.x}px ${view.y}px`,
             backgroundSize: `${24 * view.zoom}px ${24 * view.zoom}px`,
@@ -659,7 +765,7 @@ export function Canvas() {
               <div
                 ref={diagram}
                 // The page shows through: the diagram's own background is for exported files.
-                className="[&>svg]:overflow-visible [&>svg>rect]:hidden [&_[data-node-id]]:cursor-move"
+                className="[&>svg]:overflow-visible [&>svg>rect]:hidden"
                 // Renderer output, escaped by construction and sanitised again (src/sanitize.ts).
                 dangerouslySetInnerHTML={html}
               />
@@ -669,6 +775,7 @@ export function Canvas() {
                   zoom={view.zoom}
                   dropAt={dropAt}
                   moving={carried}
+                  picked={frame?.picked}
                   toDiagram={toDiagram}
                 />
               )}
@@ -677,10 +784,10 @@ export function Canvas() {
                   data-testid="frame"
                   className="pointer-events-none absolute bg-accent-soft"
                   style={{
-                    left: Math.min(frame[0].x, frame[1].x),
-                    top: Math.min(frame[0].y, frame[1].y),
-                    width: Math.abs(frame[0].x - frame[1].x),
-                    height: Math.abs(frame[0].y - frame[1].y),
+                    left: Math.min(frame.from.x, frame.to.x),
+                    top: Math.min(frame.from.y, frame.to.y),
+                    width: Math.abs(frame.from.x - frame.to.x),
+                    height: Math.abs(frame.from.y - frame.to.y),
                     boxShadow: `0 0 0 ${1 / view.zoom}px var(--accent)`,
                   }}
                 />
@@ -767,6 +874,34 @@ export function Canvas() {
         />
       )}
       {layout && <Minimap layout={layout} view={view} viewport={box} onCentre={centreOn} />}
+
+      <div
+        role="group"
+        aria-label="Tools"
+        hidden={!svg}
+        className={`floating absolute bottom-[70px] left-3 h-10 items-center rounded-full px-1 lg:bottom-4 lg:left-4 lg:flex ${selectedIds.length > 1 || selectedEdgeId !== undefined ? 'hidden' : 'flex'}`}
+      >
+        <IconButton
+          side="top"
+          label="Select: drag to select an area"
+          shortcut="V"
+          aria-pressed={tool === 'select'}
+          className="rounded-full aria-pressed:bg-hover aria-pressed:text-accent"
+          onClick={() => setChosen('select')}
+        >
+          <Cursor aria-hidden weight="duotone" />
+        </IconButton>
+        <IconButton
+          side="top"
+          label="Hand: drag to move the view"
+          shortcut="H"
+          aria-pressed={tool === 'hand'}
+          className="rounded-full aria-pressed:bg-hover aria-pressed:text-accent"
+          onClick={() => setChosen('hand')}
+        >
+          <Hand aria-hidden weight="duotone" />
+        </IconButton>
+      </div>
 
       <div
         role="group"

@@ -13,6 +13,19 @@ export function hit(layout: LayoutResult, { x, y }: Point): { nodeId?: string; g
   return { ...(nodeId !== undefined && { nodeId }), ...(groupId !== undefined && { groupId }) };
 }
 
+/** The nodes a frame between two corners touches. */
+export function within(layout: LayoutResult, a: Point, b: Point): string[] {
+  return Object.entries(layout.nodes)
+    .filter(
+      ([, n]) =>
+        n.x < Math.max(a.x, b.x) &&
+        n.x + n.width > Math.min(a.x, b.x) &&
+        n.y < Math.max(a.y, b.y) &&
+        n.y + n.height > Math.min(a.y, b.y),
+    )
+    .map(([id]) => id);
+}
+
 /** The group whose title is at a point. It is the handle for the whole group. */
 export function titleAt(layout: LayoutResult, point: Point): string | undefined {
   const { nodeId, groupId } = hit(layout, point);

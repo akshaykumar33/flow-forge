@@ -7,7 +7,9 @@ import { hit } from './hit';
 import {
   aligned,
   around,
+  clear,
   distributed,
+  groupsWithin,
   middleOf,
   moveBy,
   pins,
@@ -20,8 +22,8 @@ import {
 import { sourceLabel } from './shapes';
 import { useEditor } from './store';
 
-/** How far a copy is from the original, when it was not dragged there. */
-const OFFSET = { x: 32, y: 32 };
+/** Room for a pasted node that does not say how large it is. */
+const USUAL = { width: 150, height: 70 };
 
 const put = (moved: Boxes): Promise<boolean> => {
   const { model, layout } = useEditor.getState();
@@ -99,13 +101,20 @@ function renamed({ nodes, edges }: { nodes: GraphNode[]; edges: GraphEdge[] }, s
   };
 }
 
-/** Copies nodes and the connections between them, and selects the copies. */
-export async function duplicate(ids: readonly string[], by: Point = OFFSET): Promise<void> {
+/**
+ * Copies nodes and the connections between them, and selects the copies. They go into free space
+ * close by, unless they were dragged somewhere.
+ */
+export async function duplicate(ids: readonly string[], to?: Point): Promise<void> {
   if (ids.length === 0) return;
   let made: string[] = [];
   const done = await change((source) => {
     const { model, layout } = useEditor.getState();
     if (!model || !layout) return { type: 'add', nodes: [], edges: [] };
+    // The frame of a group that is copied as a whole needs room too.
+    const frames = [...groupsWithin(model, ids)].flatMap((id) => layout.groups[id] ?? []);
+    const boxes = [...ids.flatMap((id) => layout.nodes[id] ?? []), ...frames];
+    const by = to ?? clear(boxes, [...Object.values(layout.nodes), ...frames]);
     const moved = moveBy(layout, ids, by);
     const original = part(model, ids);
     const nodes = original.nodes.map((n) => {
@@ -181,8 +190,14 @@ export async function paste(text = clip, at?: Point): Promise<void> {
     );
     if (!model || !layout || places.length < copy.nodes.length) return { type: 'add', ...copy };
     const middle = middleOf(around(places));
-    const to = at ? toSource(layout, at) : { x: middle.x + OFFSET.x, y: middle.y + OFFSET.y };
     const origin = layout.origin ?? { x: 0, y: 0 };
+    const boxes = copy.nodes.map(({ position, size = USUAL }) => ({
+      x: position!.x - origin.x - size.width / 2,
+      y: position!.y - origin.y - size.height / 2,
+      ...size,
+    }));
+    const by = clear(boxes, Object.values(layout.nodes));
+    const to = at ? toSource(layout, at) : { x: middle.x + by.x, y: middle.y + by.y };
     const placed = copy.nodes.map((n) => {
       const position = {
         x: Math.round(n.position!.x + to.x - middle.x),

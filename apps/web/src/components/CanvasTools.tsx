@@ -70,11 +70,13 @@ interface Props {
   /** While an item from the library is held over the canvas. */
   dropAt?: Point | undefined;
   moving?: Moving | undefined;
+  /** What a frame being drawn would leave selected. */
+  picked?: readonly string[] | undefined;
   toDiagram(clientX: number, clientY: number): Point;
 }
 
 /** Tools that move and scale with the diagram: connection handles, drop targets, label typing. */
-export function DiagramTools({ layout, zoom, dropAt, moving, toDiagram }: Props) {
+export function DiagramTools({ layout, zoom, dropAt, moving, picked, toDiagram }: Props) {
   const { model, selectedIds, selectedId, selectedEdgeId, renamingId, look, startRename } =
     useEditor();
   const [link, setLink] = useState<{ from: string; to: Point; moved: boolean }>();
@@ -216,7 +218,7 @@ export function DiagramTools({ layout, zoom, dropAt, moving, toDiagram }: Props)
       {target && <Ring box={target} />}
       {joining && <Ring box={joining} />}
       {/* An offset ring, so a selected node never looks like one the flow has reached. */}
-      {(moving?.ids ?? selectedIds).map((id) => {
+      {(moving?.ids ?? picked ?? selectedIds).map((id) => {
         const at = (sizing?.id === id && sizing.box) || moved?.[id] || layout.nodes[id];
         return (
           at && (

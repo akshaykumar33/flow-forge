@@ -90,6 +90,47 @@ test('gives a node another icon and a motion, and takes them back', async ({ pag
   await expect(node(page, 'kv').locator('image')).toHaveAttribute('href', before!);
 });
 
+test('an icon goes on the selected node, or on the node it is dropped on', async ({ page }) => {
+  const picture = (id: string) => node(page, id).locator('image');
+  const before = await picture('kv').getAttribute('href');
+  await tab(page, 'Insert').click();
+  await page.getByRole('radio', { name: 'Icons', exact: true }).click();
+  await node(page, 'kv').click();
+  await expect(page.getByText('Click an icon to put it on Key Vault.')).toBeVisible();
+  await search(page).fill('rocket');
+  await tile(page, 'Rocket').click();
+  await expect(picture('kv')).not.toHaveAttribute('href', before!);
+  await expect(node(page, 'rocket')).toHaveCount(0);
+
+  const old = await picture('sql').getAttribute('href');
+  await tile(page, 'Rocket').dragTo(node(page, 'sql'), { force: true });
+  await expect(picture('sql')).not.toHaveAttribute('href', old!);
+  // With nothing selected it is a new node.
+  await page.keyboard.press('Escape');
+  await tile(page, 'Rocket').click();
+  await expect(canvas(page).locator('.ff-nodes [data-node-id^="rocket"]')).toBeVisible();
+  // It is never left behind the inspector, which opens over the right side.
+  await page.keyboard.press('Escape');
+  await node(page, 'sb').click();
+  await search(page).fill('lambda');
+  await tile(page, 'Lambda').first().click();
+  await expect(async () => {
+    const card = (await inspector(page).boundingBox())!;
+    const box = (await node(page, 'aws_lambda').boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(card.x);
+  }).toPass({ timeout: 10_000 });
+});
+
+test('says so when icons cannot load', async ({ page, context }) => {
+  await tab(page, 'Insert').click();
+  await search(page).fill('anchor');
+  await expect(tile(page, 'Anchor')).toBeVisible();
+  await context.setOffline(true);
+  await node(page, 'kv').click();
+  await tile(page, 'Anchor').click();
+  await expect(page.getByText(/Icons cannot load/)).toHaveCount(1);
+});
+
 test('motion stands still for people who asked for less of it', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await node(page, 'kv').click();

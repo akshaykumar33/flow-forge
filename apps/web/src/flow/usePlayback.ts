@@ -74,16 +74,17 @@ export function usePlayback(stages: number, onFrame: (state: PlaybackState) => v
   };
 }
 
-const QUERY = '(prefers-reduced-motion: reduce)';
-
-export function useReducedMotion(): boolean {
+/** Whether a media query matches, kept up to date. */
+export function useMedia(query: string): boolean {
   return useSyncExternalStore(
     (changed) => {
-      const media = window.matchMedia(QUERY);
+      const media = window.matchMedia(query);
       media.addEventListener('change', changed);
       return () => media.removeEventListener('change', changed);
     },
-    () => window.matchMedia(QUERY).matches,
+    () => window.matchMedia(query).matches,
     () => false,
   );
 }
+
+export const useReducedMotion = () => useMedia('(prefers-reduced-motion: reduce)');

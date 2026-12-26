@@ -63,6 +63,9 @@ test('connects by dragging, from one node to another or to an empty place', asyn
   await page.mouse.up();
   await expect(sourceBox(page)).toContainText('sb --> sql');
 
+  await expect(canvas(page).locator('.ff-edges [data-edge-id="L_sb_sql_0"]')).toHaveCount(1);
+  // The view slid to show what is selected; this brings the far side back.
+  await page.getByRole('button', { name: 'Fit diagram to view' }).click();
   await node(page, 'user').click();
   await centre(page, 'user');
   await handle.hover();

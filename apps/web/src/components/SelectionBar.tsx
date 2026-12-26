@@ -37,7 +37,7 @@ export function SelectionBar() {
     <div
       role="group"
       aria-label="Selection"
-      className="floating absolute bottom-[70px] left-1/2 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-0.5 rounded-xl p-1.5"
+      className="floating absolute bottom-[70px] left-1/2 z-10 flex w-max max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-0.5 rounded-xl p-1.5"
     >
       <span className="px-2.5 text-[13px] tabular-nums text-muted">{ids.length} selected</span>
       {ALIGNMENTS.map(([how, label, Glyph]) => (
@@ -61,23 +61,15 @@ export function SelectionBar() {
       >
         <ArrowsOutLineVertical aria-hidden weight="duotone" />
       </IconButton>
-      <span aria-hidden className="mx-1 h-5 w-px bg-line" />
-      <IconButton
-        side="top"
-        label="Duplicate"
-        shortcut="Ctrl D"
-        onClick={() => void duplicate(ids)}
-      >
-        <Copy aria-hidden weight="duotone" />
-      </IconButton>
-      <IconButton
-        side="top"
-        label="Delete selection"
-        shortcut="Del"
-        onClick={() => void removeSelection()}
-      >
-        <Trash aria-hidden weight="duotone" />
-      </IconButton>
+      <span aria-hidden className="mx-1 hidden h-5 w-px bg-line sm:block" />
+      <span className="flex gap-1.5">
+        <button type="button" className="button" onClick={() => void duplicate(ids)}>
+          <Copy aria-hidden weight="duotone" className="size-4" /> Duplicate
+        </button>
+        <button type="button" className="button" onClick={() => void removeSelection()}>
+          <Trash aria-hidden weight="duotone" className="size-4" /> Delete
+        </button>
+      </span>
     </div>
   );
 }
