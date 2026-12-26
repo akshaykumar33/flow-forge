@@ -8,6 +8,10 @@ All notable changes to FlowForge are recorded here. The format follows
 
 ### Added
 
+- Charts in the editor (ADR-0017): sequence, database (ER), class, state, mind map, Gantt, pie,
+  timeline, user journey, Git graph, quadrant, and bar and line. Start one from Insert > Charts or
+  the command menu. They follow the theme and export as PNG, SVG and Mermaid. They are changed in
+  the source, not by dragging.
 - 39 more shapes, so every shape in Mermaid 12 is now drawn: documents, clouds, buckets, browser
   and terminal windows, people, folders, notes, delays, start and stop points and more. They work
   in the editor, the CLI and Mermaid export (ADR-0012).
